@@ -19,6 +19,10 @@ public class HistoriqueStatut {
     public static final String CANDIDATURE = "CANDIDATURE";
     public static final String PROPOSITION = "PROPOSITION";
     public static final String CONTRAT = "CONTRAT";
+    public static final String DEMANDE_ACHAT = "DEMANDE_ACHAT";
+    public static final String BON_COMMANDE = "BON_COMMANDE";
+    public static final String FACTURE = "FACTURE";
+    public static final String RECLAMATION = "RECLAMATION";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

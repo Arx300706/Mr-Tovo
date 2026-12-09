@@ -36,7 +36,12 @@ Pour mettre à jour une base déjà créée sans effacer ses données :
 ```bash
 psql -h localhost -U postgres -d rh -f src/main/resources/db/migration_cv_en_ligne.sql
 psql -h localhost -U postgres -d rh -f src/main/resources/db/migration_adresse.sql
+psql -h localhost -U postgres -d rh -f src/main/resources/db/migration_achats.sql   # module achats / stock / réclamations
 ```
+
+> **Base complète en un fichier** : `src/main/resources/db/base_complete.sql` contient le schéma et les données de démo
+> (module achats compris) ; il efface et recrée tout. Sur une base existante, utilisez plutôt `migration_achats.sql`,
+> qui ne supprime rien et peut être rejoué.
 
 Connexion par défaut : `jdbc:postgresql://localhost:5432/rh`, utilisateur `postgres`, mot de passe `postgres`.
 Pour changer, utilisez les variables d'environnement `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`.
@@ -64,8 +69,12 @@ Employés (connexion avec le **matricule**, mot de passe `1234`) :
 | `RH002`   | Miora Rasoa     | Chargé de recrutement  | RH                                |
 | `FIN001`  | Fara Randria    | Manager Finance        | Manager + Finance                 |
 | `FIN002`  | Tiana Rajao     | Comptable              | Finance                           |
+| `FIN003`  | Voahirana Razanamahefa | Chef comptable  | Finance + chef comptable (achats sous le seuil) |
 | `INF001`  | Andry Rakotobe  | Manager Informatique   | Manager                           |
 | `INF002`… | …               | Chef de projet, etc.   | Employé                           |
+| `ACH001`  | Soa Andriamanana | Responsable achats    | Manager + Achats                  |
+| `ACH002`  | Tahina Rakotoarivelo | Acheteur          | Achats                            |
+| `ACH003`  | Hasina Randrianasolo | Magasinier réceptionnaire | Achats                    |
 
 Candidats : le compte (e-mail + mot de passe) est créé au moment de la candidature.
 
@@ -75,7 +84,9 @@ Les droits viennent du **poste actuel** de l'employé :
 
 - `poste.est_directeur = true` → **DIRECTEUR** (reçoit aussi MANAGER, RH et FINANCE) ;
 - `poste.est_manager = true` → **MANAGER** de son département ;
-- poste dans le département de code `RH` → **RH** ; code `FIN` → **FINANCE**.
+- poste dans le département de code `RH` → **RH** ; code `FIN` → **FINANCE** ;
+- département `ACH` → **ACHAT** ; manager du département `FIN` → **DAF** (directeur financier) ;
+  `poste.est_chef_comptable = true` → **CHEF_COMPTABLE**. Le directeur reçoit aussi ACHAT, DAF et CHEF_COMPTABLE.
 
 ---
 
@@ -125,6 +136,45 @@ src/main/resources/
   et les colonnes `date_modification` sont mises à jour par des triggers PostgreSQL.
 - **Règle métier refusée** : lever `RegleMetierException("message")` ; l'utilisateur est renvoyé sur sa page avec le message.
 - **Pastilles du menu** : `BadgeService` calcule ce qui attend une action ; une entrée de menu avec quelque chose en attente est marquée.
+
+---
+
+## 3 bis. Module achats, stock et réclamations
+
+Workflow (voir [`TODO2.md`](TODO2.md)) : **demande d'achat → validation du supérieur → contrôle du stock → consultation de
+3 fournisseurs → choix → validation finance (selon le seuil) → validation direction → bon de commande → réception
+(BR/BL) → facture → paiement**, avec réclamations, retours et quarantaine.
+
+| Étape | Qui | Écran |
+|-------|-----|-------|
+| Exprimer un besoin d'achat | tout employé (le service achats saisit aussi les demandes reçues par e-mail) | `/espace/achats` |
+| Valider la demande | manager du département (la direction si le demandeur est lui-même le manager) | `/manager/achats` |
+| Contrôler le stock, saisir les offres (proforma), retenir un fournisseur | service achats (`ACH`) | `/achat/demandes` |
+| Valider l'achat | **chef comptable** jusqu'au seuil, **directeur financier** au-dessus | `/finance/achats` |
+| Trancher en dernier ressort, émettre le BC | direction générale | `/directeur/achats` |
+| Réceptionner (BR/BL), quarantaine, retours, facture, réclamations | service achats | `/achats/commandes` |
+| Payer la facture contrôlée | finance | `/finance/achats/factures` |
+| Régler seuil, écarts, priorités, blocage du paiement | directeur financier | `/finance/achats/parametres` |
+| Catalogue, stock (utilisable / quarantaine), fournisseurs | service achats | `/achat/stock`, `/achat/fournisseurs` |
+
+Règles importantes :
+
+- **Seuil** : 100 000 Ar par défaut, paramétrable ; « jusqu'au seuil » = chef comptable, strictement au-dessus = directeur financier.
+- **Stock** : ce qui est disponible est servi sans achat (et sorti du stock) ; si tout l'est, la demande est « satisfaite par le stock ».
+  Un refus ultérieur remet les quantités servies en stock.
+- **Meilleure offre** (`SelectionFournisseur`) : comparaison sur le **montant total**. Les critères sont examinés dans l'ordre de priorité
+  (prix, livraison, paiement par défaut) ; deux offres dont l'écart est sous le seuil paramétré sont « à égalité » et on passe au critère
+  suivant. À égalité complète : prix le plus bas, puis livraison la plus rapide, puis paiement le plus long.
+  Choisir une autre offre que celle proposée exige une justification.
+- **Réception** (`CalculReception`) : surplus (au-delà du reliquat) ni accepté ni payé ; non conforme → bon de retour ;
+  substitution ou douteux → quarantaine (à libérer ou à renvoyer) ; livraison partielle → reliquat.
+- **Paiement** : seulement si la marchandise est arrivée, la facture existe, son montant égale ce qui a été commandé **et reçu**, et
+  aucune réclamation n'est ouverte (blocage désactivable dans les paramètres).
+- **Réclamation par e-mail** : renseignez `spring.mail.host` (et les identifiants) dans `application.properties`. Sans cela, la
+  réclamation est enregistrée avec le statut « e-mail non envoyé ».
+- Tout est tracé dans `historique_statut` (`DEMANDE_ACHAT`, `BON_COMMANDE`, `FACTURE`, `RECLAMATION`), notifié et signalé par des pastilles.
+
+Code : `entity/achat`, `repository/achat`, `service/achat`, `controller/achat`, `dto/achat`, `templates/achat`.
 
 ---
 

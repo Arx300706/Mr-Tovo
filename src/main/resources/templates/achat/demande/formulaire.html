@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Nouvelle demande d’achat')}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1>Nouvelle demande d'achat</h1>
+                <p>Exprimez votre besoin : votre supérieur le valide, puis le service achats contrôle le stock avant tout achat.</p>
+            </div>
+        </div>
+
+        <form class="carte" th:action="@{/espace/achats/nouvelle}" th:object="${form}" method="post" novalidate>
+            <input th:replace="~{fragments/layout :: csrf}">
+
+            <fieldset>
+                <legend>Type d'achat</legend>
+                <div class="choix" th:if="${estAchat}">
+                    <label>
+                        <input type="radio" th:field="*{typeAchat}" value="HORS_MATIERE_PREMIERE">
+                        <span>Hors matière première (fournitures, matériel…) : validation du supérieur puis circuit standard</span>
+                    </label>
+                    <label>
+                        <input type="radio" th:field="*{typeAchat}" value="MATIERE_PREMIERE">
+                        <span>Matière première (ex. farine) : lancée directement par le service achats</span>
+                    </label>
+                </div>
+                <input type="hidden" th:unless="${estAchat}" th:field="*{typeAchat}">
+                <p class="doux" th:unless="${estAchat}">Achat hors matière première.</p>
+                <div class="erreur-champ" th:errors="*{typeAchat}"></div>
+            </fieldset>
+
+            <fieldset th:if="${estAchat}">
+                <legend>Demande reçue par e-mail ?</legend>
+                <div class="champ">
+                    <label for="idDemandeur">Saisir la demande au nom de</label>
+                    <select th:field="*{idDemandeur}">
+                        <option value="">— Moi-même —</option>
+                        <option th:each="e : ${employes}" th:value="${e.id}"
+                                th:text="${e.nomComplet} + ' · ' + ${e.posteActuel.departement.libelle}"></option>
+                    </select>
+                    <div class="aide">Pour une demande reçue par e-mail d'un service, d'un département ou de la direction : elle est enregistrée avec le canal « e-mail ».</div>
+                </div>
+            </fieldset>
+
+            <fieldset>
+                <legend>Besoin</legend>
+                <div class="ligne">
+                    <div class="champ">
+                        <label for="objet">Objet</label>
+                        <input type="text" th:field="*{objet}" placeholder="ex. Fournitures de bureau du 1er trimestre">
+                        <div class="erreur-champ" th:errors="*{objet}"></div>
+                    </div>
+                    <div class="champ">
+                        <label for="dateSouhaitee">Date souhaitée <span class="facultatif">(facultatif)</span></label>
+                        <input type="date" th:field="*{dateSouhaitee}">
+                        <div class="erreur-champ" th:errors="*{dateSouhaitee}"></div>
+                    </div>
+                </div>
+                <div class="champ">
+                    <label for="motif">Motif</label>
+                    <textarea th:field="*{motif}" rows="3" placeholder="Pourquoi cet achat est-il nécessaire ?"></textarea>
+                    <div class="erreur-champ" th:errors="*{motif}"></div>
+                </div>
+                <div class="champ" th:if="${not #lists.isEmpty(besoins)}">
+                    <label for="idBesoin">Besoin en personnel lié <span class="facultatif">(facultatif)</span></label>
+                    <select th:field="*{idBesoin}">
+                        <option value="">— Aucun —</option>
+                        <option th:each="b : ${besoins}" th:value="${b.id}" th:text="'Besoin n°' + ${b.id} + ' : ' + ${b.intitule}"></option>
+                    </select>
+                    <div class="aide">Rattachez l'achat à un recrutement validé (ex. équipement d'un nouvel arrivant).</div>
+                </div>
+            </fieldset>
+
+            <fieldset>
+                <legend>Articles demandés</legend>
+                <div class="tableau-conteneur">
+                    <table>
+                        <thead><tr><th>Article (stock utilisable actuel)</th><th class="nombre">Quantité</th></tr></thead>
+                        <tbody>
+                        <tr th:each="n : ${#numbers.sequence(0, 7)}" th:classappend="${n >= 3 and form.lignes[n].idArticle == null} ? 'ligne-extra cache'">
+                            <td>
+                                <select class="article" th:field="*{lignes[__${n}__].idArticle}">
+                                    <option value="">—</option>
+                                    <option th:each="a : ${articles}" th:value="${a.id}" th:attr="data-mp=${a.estMatierePremiere}"
+                                            th:text="${a.code} + ' — ' + ${a.libelle} + ' (stock : ' + ${a.quantiteUtilisable} + ' ' + ${a.unite} + ')'"></option>
+                                </select>
+                            </td>
+                            <td class="nombre"><input type="number" min="1" class="qte" th:field="*{lignes[__${n}__].quantite}"></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <button type="button" class="bouton secondaire petit" id="plus-lignes" style="margin-top:.6rem">Ajouter une ligne</button>
+                <div class="aide">Un même article est regroupé s'il apparaît plusieurs fois. Le catalogue est géré par le service achats.</div>
+            </fieldset>
+
+            <div class="actions-formulaire">
+                <button type="submit" class="bouton bouton-large">Envoyer la demande</button>
+                <a class="bouton secondaire" th:href="@{/espace/achats}">Annuler</a>
+            </div>
+        </form>
+    </main>
+</div>
+<script>
+    (() => {
+        // Les matières premières et les autres articles ne se mélangent pas : on filtre la liste selon le type choisi
+        const type = () => {
+            const radio = document.querySelector('input[name=typeAchat]:checked');
+            return radio ? radio.value : document.querySelector('input[name=typeAchat]').value;
+        };
+        const filtrer = () => {
+            const mp = type() === 'MATIERE_PREMIERE';
+            document.querySelectorAll('select.article option[data-mp]').forEach(o => {
+                const ok = (o.dataset.mp === 'true') === mp;
+                o.hidden = !ok;
+                o.disabled = !ok;
+            });
+            document.querySelectorAll('select.article').forEach(s => {
+                const o = s.options[s.selectedIndex];
+                if (o && o.disabled) s.value = '';
+            });
+        };
+        document.querySelectorAll('input[name=typeAchat]').forEach(r => r.addEventListener('change', filtrer));
+        filtrer();
+        document.getElementById('plus-lignes').addEventListener('click', () => {
+            const cachee = document.querySelector('tr.ligne-extra.cache');
+            if (cachee) cachee.classList.remove('cache');
+        });
+    })();
+</script>
+</body>
+</html>

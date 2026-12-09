@@ -1,0 +1,237 @@
+package com.mrtovo.controller.achat;
+
+import com.mrtovo.dto.achat.DemandeAchatForm;
+import com.mrtovo.dto.achat.OffreForm;
+import com.mrtovo.entity.Besoin;
+import com.mrtovo.entity.HistoriqueStatut;
+import com.mrtovo.entity.achat.DemandeAchat;
+import com.mrtovo.entity.reference.StatutBesoin;
+import com.mrtovo.entity.reference.StatutDemandeAchat;
+import com.mrtovo.exception.RegleMetierException;
+import com.mrtovo.exception.RessourceIntrouvableException;
+import com.mrtovo.repository.BesoinRepository;
+import com.mrtovo.repository.EmployeRepository;
+import com.mrtovo.repository.achat.FournisseurRepository;
+import com.mrtovo.security.Roles;
+import com.mrtovo.security.UtilisateurConnecte;
+import com.mrtovo.service.ReferenceService;
+import com.mrtovo.service.TraceService;
+import com.mrtovo.service.achat.*;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+
+import java.util.List;
+
+/**
+ * Demandes d'achat : expression du besoin (tout employé), validation du supérieur, contrôle du stock et
+ * consultation des fournisseurs (service achats), validations finance puis direction.
+ * Le détail /achats/demandes/{id} est commun ; les boutons affichés dépendent du rôle et du statut.
+ */
+@Controller
+@RequiredArgsConstructor
+public class DemandeAchatController {
+
+    private final DemandeAchatService demandeService;
+    private final ConsultationService consultationService;
+    private final CommandeService commandeService;
+    private final ParametreAchatService parametres;
+    private final StockService stockService;
+    private final TraceService traceService;
+    private final ReferenceService references;
+    private final BesoinRepository besoinRepository;
+    private final EmployeRepository employeRepository;
+    private final FournisseurRepository fournisseurRepository;
+
+    // ---------------------------------------------------------------- Expression du besoin
+
+    @GetMapping("/espace/achats")
+    public String mesDemandes(@AuthenticationPrincipal UtilisateurConnecte u, Model model) {
+        model.addAttribute("titre", "Mes demandes d'achat");
+        model.addAttribute("demandes", demandeService.mesDemandes(u));
+        model.addAttribute("peutCreer", true);
+        return "achat/demande/liste";
+    }
+
+    @GetMapping("/espace/achats/nouvelle")
+    public String formulaire(@AuthenticationPrincipal UtilisateurConnecte u, Model model) {
+        return afficherFormulaire(new DemandeAchatForm(), u, model);
+    }
+
+    @PostMapping("/espace/achats/nouvelle")
+    public String creer(@Valid @ModelAttribute("form") DemandeAchatForm form, BindingResult erreurs,
+                        @AuthenticationPrincipal UtilisateurConnecte u, Model model, RedirectAttributes redirect) {
+        if (erreurs.hasErrors()) {
+            return afficherFormulaire(form, u, model);
+        }
+        try {
+            DemandeAchat d = demandeService.creer(form, u);
+            redirect.addFlashAttribute("succes", "Demande " + d.getReference() + " enregistrée au statut « "
+                    + d.getStatut().getLibelle() + " ».");
+            return "redirect:/achats/demandes/" + d.getId();
+        } catch (RegleMetierException e) {
+            model.addAttribute("erreur", e.getMessage());
+            return afficherFormulaire(form, u, model);
+        }
+    }
+
+    private String afficherFormulaire(DemandeAchatForm form, UtilisateurConnecte u, Model model) {
+        model.addAttribute("form", form);
+        model.addAttribute("articles", stockService.articles());
+        model.addAttribute("estAchat", u.aRole(Roles.ACHAT));
+        if (u.aRole(Roles.ACHAT)) {
+            model.addAttribute("employes", employeRepository.findAll().stream()
+                    .filter(e -> e.getPosteActuel() != null)
+                    .sorted((a, b) -> a.getNomComplet().compareToIgnoreCase(b.getNomComplet())).toList());
+        }
+        List<Besoin> besoins = u.getIdDepartement() == null ? List.of()
+                : besoinRepository.findByDepartementIdOrderByDateCreationDesc(u.getIdDepartement()).stream()
+                .filter(b -> StatutBesoin.VALIDE_FINANCE.equals(b.getStatut().getLibelle())).toList();
+        model.addAttribute("besoins", besoins);
+        return "achat/demande/formulaire";
+    }
+
+    // ---------------------------------------------------------------- Détail commun
+
+    @GetMapping("/achats/demandes/{id}")
+    public String detail(@PathVariable Integer id, @AuthenticationPrincipal UtilisateurConnecte u, Model model) {
+        DemandeAchat d = demandeService.trouver(id);
+        if (!demandeService.peutVoir(d, u)) {
+            throw new RessourceIntrouvableException("Demande d'achat introuvable");
+        }
+        boolean consultation = d.statutEst(StatutDemandeAchat.CONSULTATION);
+        model.addAttribute("demande", d);
+        model.addAttribute("historique", traceService.historique(HistoriqueStatut.DEMANDE_ACHAT, id));
+        model.addAttribute("peutValiderSuperieur", demandeService.peutValiderSuperieur(d, u));
+        model.addAttribute("peutValiderFinance", demandeService.peutValiderFinance(d, u));
+        model.addAttribute("peutValiderDirection", d.statutEst(StatutDemandeAchat.A_VALIDER_DIRECTION) && u.aRole(Roles.DIRECTEUR));
+        model.addAttribute("peutRefuser", demandeService.peutRefuser(d, u));
+        model.addAttribute("peutControlerStock", u.aRole(Roles.ACHAT) && d.statutEst(StatutDemandeAchat.VALIDEE_SUPERIEUR));
+        model.addAttribute("consultation", consultation);
+        model.addAttribute("offres", consultationService.comparer(id));
+        model.addAttribute("peutSaisirOffre", consultation && u.aRole(Roles.ACHAT));
+        if (consultation && u.aRole(Roles.ACHAT)) {
+            model.addAttribute("fournisseurs", fournisseurRepository.findByEstActifTrueOrderByNomAsc());
+        }
+        model.addAttribute("seuil", parametres.seuilValidation());
+        model.addAttribute("nbMin", parametres.nbMinFournisseurs());
+        model.addAttribute("regles", parametres.regles());
+        model.addAttribute("bonCommande", commandeService.parDemande(id).orElse(null));
+        model.addAttribute("peutVoirCommande", commandeService.peutVoir(u));
+        return "achat/demande/detail";
+    }
+
+    /** Refus à n'importe quelle étape : le service vérifie que l'utilisateur est bien le valideur de l'étape. */
+    @PostMapping("/achats/demandes/{id}/refuser")
+    public String refuser(@PathVariable Integer id, @RequestParam(required = false) String commentaire,
+                          @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        demandeService.refuser(id, commentaire, u);
+        redirect.addFlashAttribute("succes", "Demande refusée.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    // ---------------------------------------------------------------- Supérieur hiérarchique
+
+    @GetMapping("/manager/achats")
+    public String aValiderSuperieur(@AuthenticationPrincipal UtilisateurConnecte u, Model model) {
+        model.addAttribute("titre", "Demandes d'achat à valider");
+        model.addAttribute("demandes", demandeService.aValiderParSuperieur(u));
+        return "achat/demande/liste";
+    }
+
+    @PostMapping("/manager/achats/{id}/valider")
+    public String validerSuperieur(@PathVariable Integer id, @RequestParam(required = false) String commentaire,
+                                   @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        demandeService.validerSuperieur(id, commentaire, u);
+        redirect.addFlashAttribute("succes", "Demande validée : elle est transmise au service achats.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    // ---------------------------------------------------------------- Service achats
+
+    @GetMapping("/achat/demandes")
+    public String listeAchats(@RequestParam(defaultValue = StatutDemandeAchat.VALIDEE_SUPERIEUR) String statut, Model model) {
+        model.addAttribute("titre", "Demandes d'achat");
+        model.addAttribute("demandes", demandeService.listerParStatut(statut));
+        model.addAttribute("statuts", references.tous(StatutDemandeAchat.class));
+        model.addAttribute("statut", statut);
+        model.addAttribute("urlFiltre", "/achat/demandes");
+        return "achat/demande/liste";
+    }
+
+    @PostMapping("/achat/demandes/{id}/controle-stock")
+    public String controlerStock(@PathVariable Integer id, @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        demandeService.controlerStock(id, u);
+        redirect.addFlashAttribute("succes", "Stock contrôlé.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    @PostMapping("/achat/demandes/{id}/offres")
+    public String saisirOffre(@PathVariable Integer id, @ModelAttribute OffreForm form,
+                              @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        consultationService.saisir(id, form, u);
+        redirect.addFlashAttribute("succes", "Offre enregistrée.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    @PostMapping("/achat/demandes/{id}/offres/{idOffre}/supprimer")
+    public String supprimerOffre(@PathVariable Integer id, @PathVariable Integer idOffre,
+                                 @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        consultationService.supprimer(id, idOffre, u);
+        redirect.addFlashAttribute("succes", "Offre supprimée.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    @PostMapping("/achat/demandes/{id}/choisir")
+    public String choisir(@PathVariable Integer id, @RequestParam(required = false) Integer idOffre,
+                          @RequestParam(required = false) String justification,
+                          @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        if (idOffre == null) {
+            throw new RegleMetierException("Sélectionnez l'offre du fournisseur retenu");
+        }
+        consultationService.choisir(id, idOffre, justification, u);
+        redirect.addFlashAttribute("succes", "Fournisseur retenu : la demande est transmise à la validation financière.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    // ---------------------------------------------------------------- Finance
+
+    @GetMapping("/finance/achats")
+    public String aValiderFinance(@AuthenticationPrincipal UtilisateurConnecte u, Model model) {
+        model.addAttribute("titre", "Achats à valider (Finance)");
+        model.addAttribute("demandes", demandeService.aValiderFinance(u));
+        model.addAttribute("vueMontant", true);
+        return "achat/demande/liste";
+    }
+
+    @PostMapping("/finance/achats/{id}/valider")
+    public String validerFinance(@PathVariable Integer id, @RequestParam(required = false) String commentaire,
+                                 @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        demandeService.validerFinance(id, commentaire, u);
+        redirect.addFlashAttribute("succes", "Achat validé : la direction générale doit trancher.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    // ---------------------------------------------------------------- Direction générale
+
+    @GetMapping("/directeur/achats")
+    public String aValiderDirection(Model model) {
+        model.addAttribute("titre", "Achats à valider (Direction)");
+        model.addAttribute("demandes", demandeService.aValiderParDirection());
+        model.addAttribute("vueMontant", true);
+        return "achat/demande/liste";
+    }
+
+    @PostMapping("/directeur/achats/{id}/valider")
+    public String validerDirection(@PathVariable Integer id, @RequestParam(required = false) String commentaire,
+                                   @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        var bc = demandeService.validerDirection(id, commentaire, u);
+        redirect.addFlashAttribute("succes", "Achat validé : bon de commande " + bc.getNumero() + " émis.");
+        return "redirect:/achats/demandes/" + id;
+    }
+}

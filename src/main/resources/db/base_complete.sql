@@ -530,3 +530,325 @@ UPDATE departement SET id_manager_actuel = 2 WHERE code = 'RH';
 UPDATE departement SET id_manager_actuel = 4 WHERE code = 'FIN';
 UPDATE departement SET id_manager_actuel = 6 WHERE code = 'INFO';
 
+
+
+-- =================================================================
+-- Module achats, stock et réclamations (identique à migration_achats.sql)
+-- Mot de passe des employés de démo ajoutés : 1234
+-- =================================================================
+-- -----------------------------------------------------------------
+-- 1. Rôle « chef comptable » (validation des achats sous le seuil)
+-- -----------------------------------------------------------------
+ALTER TABLE poste ADD COLUMN IF NOT EXISTS est_chef_comptable BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- -----------------------------------------------------------------
+-- 2. Tables de référence (libellés utilisés par le code : ne pas les renommer)
+-- -----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS statut_demande_achat (
+    id_statut_demande_achat SERIAL PRIMARY KEY,
+    libelle                 VARCHAR(100) NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS statut_bon_commande (
+    id_statut_bon_commande SERIAL PRIMARY KEY,
+    libelle                VARCHAR(100) NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS statut_facture (
+    id_statut_facture SERIAL PRIMARY KEY,
+    libelle           VARCHAR(100) NOT NULL UNIQUE
+);
+CREATE TABLE IF NOT EXISTS statut_reclamation (
+    id_statut_reclamation SERIAL PRIMARY KEY,
+    libelle               VARCHAR(100) NOT NULL UNIQUE
+);
+
+INSERT INTO statut_demande_achat (libelle) VALUES
+    ('cree'), ('validee superieur'), ('satisfaite par le stock'), ('consultation fournisseurs'),
+    ('a valider comptable'), ('a valider directeur financier'), ('a valider direction'),
+    ('commandee'), ('refusee')
+ON CONFLICT (libelle) DO NOTHING;
+INSERT INTO statut_bon_commande (libelle) VALUES ('emis'), ('partiellement recu'), ('recu'), ('paye')
+ON CONFLICT (libelle) DO NOTHING;
+INSERT INTO statut_facture (libelle) VALUES ('enregistree'), ('conforme'), ('non conforme'), ('payee')
+ON CONFLICT (libelle) DO NOTHING;
+INSERT INTO statut_reclamation (libelle) VALUES ('ouverte'), ('resolue')
+ON CONFLICT (libelle) DO NOTHING;
+
+-- -----------------------------------------------------------------
+-- 3. Catalogue, stock (utilisable / quarantaine) et fournisseurs
+-- -----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS article (
+    id_article           SERIAL PRIMARY KEY,
+    code                 VARCHAR(30)  NOT NULL UNIQUE,
+    libelle              VARCHAR(150) NOT NULL,
+    unite                VARCHAR(20)  NOT NULL DEFAULT 'unité',
+    est_matiere_premiere BOOLEAN      NOT NULL DEFAULT FALSE,
+    quantite_utilisable  INT          NOT NULL DEFAULT 0 CHECK (quantite_utilisable >= 0),
+    quantite_quarantaine INT          NOT NULL DEFAULT 0 CHECK (quantite_quarantaine >= 0),
+    date_modification    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Journal de tous les mouvements de stock (quantite > 0 = entrée, < 0 = sortie)
+CREATE TABLE IF NOT EXISTS mouvement_stock (
+    id_mouvement_stock SERIAL PRIMARY KEY,
+    id_article         INT          NOT NULL REFERENCES article (id_article),
+    stock              VARCHAR(12)  NOT NULL CHECK (stock IN ('UTILISABLE', 'QUARANTAINE')),
+    quantite           INT          NOT NULL,
+    type               VARCHAR(30)  NOT NULL,
+    reference          VARCHAR(100),
+    auteur             VARCHAR(150),
+    date_mouvement     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS fournisseur (
+    id_fournisseur SERIAL PRIMARY KEY,
+    nom            VARCHAR(150) NOT NULL UNIQUE,
+    email          VARCHAR(150),
+    telephone      VARCHAR(40),
+    adresse        VARCHAR(255),
+    est_actif      BOOLEAN      NOT NULL DEFAULT TRUE
+);
+
+-- Paramètres modifiables par la direction financière (seuil, écarts, priorités…)
+CREATE TABLE IF NOT EXISTS parametre_achat (
+    cle         VARCHAR(50)  PRIMARY KEY,
+    valeur      VARCHAR(100) NOT NULL,
+    description VARCHAR(255)
+);
+
+INSERT INTO parametre_achat (cle, valeur, description) VALUES
+    ('seuil_validation', '100000', 'Seuil (Ar) : jusqu''au seuil le chef comptable valide, au-dessus le directeur financier'),
+    ('nb_min_fournisseurs', '3', 'Nombre minimum de fournisseurs à consulter'),
+    ('ecart_prix_pct', '5', 'Écart de prix (en % du montant total) en dessous duquel deux offres sont considérées à égalité'),
+    ('ecart_livraison_jours', '3', 'Écart de délai de livraison (jours) en dessous duquel deux offres sont à égalité'),
+    ('ecart_paiement_jours', '7', 'Écart de délai de paiement (jours) en dessous duquel deux offres sont à égalité'),
+    ('ordre_priorite', 'PRIX,LIVRAISON,PAIEMENT', 'Ordre des critères pour proposer le fournisseur (PRIX, LIVRAISON, PAIEMENT)'),
+    ('blocage_paiement_reclamation', 'true', 'Bloquer le paiement tant qu''une réclamation est ouverte (true / false)')
+ON CONFLICT (cle) DO NOTHING;
+
+-- -----------------------------------------------------------------
+-- 4. Demande d'achat, offres des fournisseurs
+-- -----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS demande_achat (
+    id_demande_achat        SERIAL PRIMARY KEY,
+    reference               VARCHAR(30) UNIQUE,                  -- DA-2026-0001
+    id_demandeur            INT          NOT NULL REFERENCES employe_compte (id_employe),
+    id_departement          INT          NOT NULL REFERENCES departement (id_departement),
+    type_achat              VARCHAR(30)  NOT NULL CHECK (type_achat IN ('MATIERE_PREMIERE', 'HORS_MATIERE_PREMIERE')),
+    canal                   VARCHAR(10)  NOT NULL DEFAULT 'SYSTEME' CHECK (canal IN ('SYSTEME', 'EMAIL')),
+    objet                   VARCHAR(200) NOT NULL,
+    motif                   TEXT,
+    date_souhaitee          DATE,
+    id_besoin               INT NULL REFERENCES besoin (id_besoin), -- besoin en personnel lié (facultatif)
+    id_statut_demande_achat INT          NOT NULL REFERENCES statut_demande_achat (id_statut_demande_achat),
+    date_controle_stock     TIMESTAMP,
+    id_offre_retenue        INT NULL,                            -- FK ajoutée plus bas
+    justification_choix     TEXT,
+    montant_retenu          NUMERIC(15, 2),
+    date_creation           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS demande_achat_ligne (
+    id_demande_achat_ligne SERIAL PRIMARY KEY,
+    id_demande_achat       INT NOT NULL REFERENCES demande_achat (id_demande_achat) ON DELETE CASCADE,
+    id_article             INT NOT NULL REFERENCES article (id_article),
+    quantite_demandee      INT NOT NULL CHECK (quantite_demandee > 0),
+    quantite_stock         INT NOT NULL DEFAULT 0 CHECK (quantite_stock >= 0),   -- servie depuis le stock
+    quantite_a_acheter     INT NOT NULL DEFAULT 0 CHECK (quantite_a_acheter >= 0),
+    UNIQUE (id_demande_achat, id_article)
+);
+
+CREATE TABLE IF NOT EXISTS offre_fournisseur (
+    id_offre_fournisseur SERIAL PRIMARY KEY,
+    id_demande_achat     INT NOT NULL REFERENCES demande_achat (id_demande_achat) ON DELETE CASCADE,
+    id_fournisseur       INT NOT NULL REFERENCES fournisseur (id_fournisseur),
+    reference_proforma   VARCHAR(80),
+    delai_livraison      INT NOT NULL CHECK (delai_livraison >= 0),         -- jours
+    delai_paiement       INT NOT NULL CHECK (delai_paiement >= 0),          -- jours
+    montant_total        NUMERIC(15, 2) NOT NULL,
+    commentaire          TEXT,
+    date_saisie          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (id_demande_achat, id_fournisseur)
+);
+
+CREATE TABLE IF NOT EXISTS offre_fournisseur_ligne (
+    id_offre_fournisseur_ligne SERIAL PRIMARY KEY,
+    id_offre_fournisseur       INT NOT NULL REFERENCES offre_fournisseur (id_offre_fournisseur) ON DELETE CASCADE,
+    id_demande_achat_ligne     INT NOT NULL REFERENCES demande_achat_ligne (id_demande_achat_ligne) ON DELETE CASCADE,
+    prix_unitaire              NUMERIC(12, 2) NOT NULL CHECK (prix_unitaire >= 0)
+);
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_demande_achat_offre_retenue') THEN
+        ALTER TABLE demande_achat ADD CONSTRAINT fk_demande_achat_offre_retenue
+            FOREIGN KEY (id_offre_retenue) REFERENCES offre_fournisseur (id_offre_fournisseur);
+    END IF;
+END $$;
+
+-- -----------------------------------------------------------------
+-- 5. Bon de commande, réception (BR / BL), retours
+-- -----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS bon_commande (
+    id_bon_commande        SERIAL PRIMARY KEY,
+    numero                 VARCHAR(30) UNIQUE,                   -- BC-2026-0001
+    id_demande_achat       INT NOT NULL UNIQUE REFERENCES demande_achat (id_demande_achat),
+    id_offre_fournisseur   INT NOT NULL REFERENCES offre_fournisseur (id_offre_fournisseur),
+    id_fournisseur         INT NOT NULL REFERENCES fournisseur (id_fournisseur),
+    montant_total          NUMERIC(15, 2) NOT NULL,
+    id_statut_bon_commande INT NOT NULL REFERENCES statut_bon_commande (id_statut_bon_commande),
+    delai_paiement         INT NOT NULL DEFAULT 0,
+    date_livraison_prevue  DATE,
+    date_emission          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_modification      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS bon_commande_ligne (
+    id_bon_commande_ligne SERIAL PRIMARY KEY,
+    id_bon_commande       INT NOT NULL REFERENCES bon_commande (id_bon_commande) ON DELETE CASCADE,
+    id_article            INT NOT NULL REFERENCES article (id_article),
+    quantite_commandee    INT NOT NULL CHECK (quantite_commandee > 0),
+    prix_unitaire         NUMERIC(12, 2) NOT NULL,
+    quantite_recue        INT NOT NULL DEFAULT 0 CHECK (quantite_recue >= 0),       -- acceptée, stock utilisable (payable)
+    quantite_quarantaine  INT NOT NULL DEFAULT 0 CHECK (quantite_quarantaine >= 0), -- en attente de décision
+    quantite_retournee    INT NOT NULL DEFAULT 0 CHECK (quantite_retournee >= 0),   -- renvoyée au fournisseur
+    quantite_surplus      INT NOT NULL DEFAULT 0 CHECK (quantite_surplus >= 0)      -- livrée en trop, ni acceptée ni payée
+);
+
+CREATE TABLE IF NOT EXISTS bon_reception (
+    id_bon_reception   SERIAL PRIMARY KEY,
+    numero             VARCHAR(30) UNIQUE,                       -- BR-2026-0001
+    id_bon_commande    INT NOT NULL REFERENCES bon_commande (id_bon_commande),
+    numero_bl          VARCHAR(60),                              -- bon de livraison du livreur (s'il existe)
+    date_reception     DATE NOT NULL,
+    id_receptionnaire  INT NOT NULL REFERENCES employe_compte (id_employe),
+    ecart_bl           BOOLEAN NOT NULL DEFAULT FALSE,           -- BL différent du BR
+    commentaire        TEXT,
+    date_creation      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS bon_reception_ligne (
+    id_bon_reception_ligne SERIAL PRIMARY KEY,
+    id_bon_reception       INT NOT NULL REFERENCES bon_reception (id_bon_reception) ON DELETE CASCADE,
+    id_bon_commande_ligne  INT NOT NULL REFERENCES bon_commande_ligne (id_bon_commande_ligne),
+    quantite_bl            INT,                                  -- quantité écrite sur le BL (NULL si pas de BL)
+    quantite_comptee       INT NOT NULL DEFAULT 0 CHECK (quantite_comptee >= 0),
+    quantite_acceptee      INT NOT NULL DEFAULT 0 CHECK (quantite_acceptee >= 0),
+    quantite_quarantaine   INT NOT NULL DEFAULT 0 CHECK (quantite_quarantaine >= 0),
+    quantite_non_conforme  INT NOT NULL DEFAULT 0 CHECK (quantite_non_conforme >= 0),
+    quantite_surplus       INT NOT NULL DEFAULT 0 CHECK (quantite_surplus >= 0),
+    commentaire            VARCHAR(255)
+);
+
+-- Réclamation d'un fournisseur, déclenchée depuis une ligne de commande
+CREATE TABLE IF NOT EXISTS reclamation (
+    id_reclamation        SERIAL PRIMARY KEY,
+    id_bon_commande_ligne INT NOT NULL REFERENCES bon_commande_ligne (id_bon_commande_ligne),
+    cause                 VARCHAR(20) NOT NULL CHECK (cause IN ('MAUVAISE_QUALITE', 'RETARD_LIVRAISON', 'ANOMALIE')),
+    description           TEXT NOT NULL,
+    quantite_concernee    INT,
+    id_statut_reclamation INT NOT NULL REFERENCES statut_reclamation (id_statut_reclamation),
+    email_statut          VARCHAR(20),                           -- ENVOYE, NON_CONFIGURE, ECHEC, SANS_ADRESSE
+    id_auteur             INT NOT NULL REFERENCES employe_compte (id_employe),
+    resolution            TEXT,
+    date_creation         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_resolution       TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS bon_retour (
+    id_bon_retour         SERIAL PRIMARY KEY,
+    numero                VARCHAR(30) UNIQUE,                    -- RET-2026-0001
+    id_bon_commande_ligne INT NOT NULL REFERENCES bon_commande_ligne (id_bon_commande_ligne),
+    quantite              INT NOT NULL CHECK (quantite > 0),
+    motif                 VARCHAR(20) NOT NULL CHECK (motif IN ('NON_CONFORME', 'SURPLUS', 'QUARANTAINE_REJET', 'RECLAMATION')),
+    id_bon_reception      INT REFERENCES bon_reception (id_bon_reception),
+    id_reclamation        INT REFERENCES reclamation (id_reclamation),
+    auteur                VARCHAR(150),
+    date_creation         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Facture du fournisseur (une par bon de commande)
+CREATE TABLE IF NOT EXISTS facture (
+    id_facture        SERIAL PRIMARY KEY,
+    id_bon_commande   INT NOT NULL UNIQUE REFERENCES bon_commande (id_bon_commande),
+    numero_facture    VARCHAR(60) NOT NULL,
+    date_facture      DATE NOT NULL,
+    montant           NUMERIC(15, 2) NOT NULL CHECK (montant >= 0),
+    id_statut_facture INT NOT NULL REFERENCES statut_facture (id_statut_facture),
+    resultat_controle TEXT,
+    date_saisie       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    date_paiement     TIMESTAMP
+);
+
+-- -----------------------------------------------------------------
+-- 6. Triggers date_modification
+-- -----------------------------------------------------------------
+DROP TRIGGER IF EXISTS trg_article_modif ON article;
+CREATE TRIGGER trg_article_modif BEFORE UPDATE ON article
+    FOR EACH ROW EXECUTE FUNCTION maj_date_modification();
+DROP TRIGGER IF EXISTS trg_demande_achat_modif ON demande_achat;
+CREATE TRIGGER trg_demande_achat_modif BEFORE UPDATE ON demande_achat
+    FOR EACH ROW EXECUTE FUNCTION maj_date_modification();
+DROP TRIGGER IF EXISTS trg_bon_commande_modif ON bon_commande;
+CREATE TRIGGER trg_bon_commande_modif BEFORE UPDATE ON bon_commande
+    FOR EACH ROW EXECUTE FUNCTION maj_date_modification();
+
+-- -----------------------------------------------------------------
+-- 7. Données de démonstration (département Achats, chef comptable, catalogue, fournisseurs)
+-- -----------------------------------------------------------------
+INSERT INTO departement (code, libelle)
+SELECT 'ACH', 'Achats et Approvisionnement'
+WHERE NOT EXISTS (SELECT 1 FROM departement WHERE code = 'ACH');
+
+INSERT INTO service (libelle, id_departement)
+SELECT 'Approvisionnement', d.id_departement FROM departement d
+WHERE d.code = 'ACH' AND NOT EXISTS (SELECT 1 FROM service s WHERE s.id_departement = d.id_departement);
+
+INSERT INTO poste (libelle, id_departement, id_service, est_manager, est_directeur, est_occupe, est_chef_comptable)
+SELECT v.libelle, d.id_departement, s.id_service, v.est_manager, FALSE, TRUE, FALSE
+FROM departement d
+         JOIN service s ON s.id_departement = d.id_departement AND s.libelle = 'Approvisionnement'
+         CROSS JOIN (VALUES ('Responsable achats', TRUE), ('Acheteur', FALSE), ('Magasinier réceptionnaire', FALSE)) AS v (libelle, est_manager)
+WHERE d.code = 'ACH' AND NOT EXISTS (SELECT 1 FROM poste p WHERE p.id_departement = d.id_departement);
+
+INSERT INTO poste (libelle, id_departement, id_service, est_manager, est_directeur, est_occupe, est_chef_comptable)
+SELECT 'Chef comptable', d.id_departement, s.id_service, FALSE, FALSE, TRUE, TRUE
+FROM departement d JOIN service s ON s.id_departement = d.id_departement AND s.libelle = 'Comptabilité'
+WHERE d.code = 'FIN' AND NOT EXISTS (SELECT 1 FROM poste WHERE est_chef_comptable);
+
+INSERT INTO employe_compte (nom, prenom, matricule, email, id_poste_actuel, mot_de_passe, date_embauche)
+SELECT v.nom, v.prenom, v.matricule, v.email, p.id_poste,
+       '$2a$10$MXtT2ytIiLunRC7.cXWG4eb3XNCy/5WWlA8oLrq8zIHBRvEbFLL/i', v.embauche::date
+FROM (VALUES ('Andriamanana', 'Soa', 'ACH001', 'soa.andriamanana@mrtovo.mg', 'Responsable achats', '2019-02-04'),
+             ('Rakotoarivelo', 'Tahina', 'ACH002', 'tahina.rakotoarivelo@mrtovo.mg', 'Acheteur', '2021-09-01'),
+             ('Randrianasolo', 'Hasina', 'ACH003', 'hasina.randrianasolo@mrtovo.mg', 'Magasinier réceptionnaire', '2022-05-16'),
+             ('Razanamahefa', 'Voahirana', 'FIN003', 'voahirana.razanamahefa@mrtovo.mg', 'Chef comptable', '2018-10-01')) AS v (nom, prenom, matricule, email, poste, embauche)
+         JOIN poste p ON p.libelle = v.poste
+WHERE NOT EXISTS (SELECT 1 FROM employe_compte e WHERE e.matricule = v.matricule);
+
+-- Un poste n'est occupé que par l'employé qui l'occupe (un seul employé par poste de démo)
+UPDATE departement d SET id_manager_actuel = e.id_employe
+FROM employe_compte e
+WHERE d.code = 'ACH' AND e.matricule = 'ACH001' AND d.id_manager_actuel IS NULL;
+
+INSERT INTO article (code, libelle, unite, est_matiere_premiere, quantite_utilisable)
+SELECT * FROM (VALUES
+    ('MP-FARINE', 'Farine de blé', 'kg', TRUE, 500),
+    ('MP-SUCRE', 'Sucre en poudre', 'kg', TRUE, 0),
+    ('MP-LEVURE', 'Levure boulangère', 'kg', TRUE, 20),
+    ('FOU-PAPIER', 'Ramette de papier A4', 'ramette', FALSE, 40),
+    ('FOU-CARTOUCHE', 'Cartouche d''encre', 'unité', FALSE, 0),
+    ('INF-PC', 'Ordinateur portable', 'unité', FALSE, 1),
+    ('MOB-CHAISE', 'Chaise de bureau', 'unité', FALSE, 0)
+) AS v (code, libelle, unite, mp, stock)
+WHERE NOT EXISTS (SELECT 1 FROM article);
+
+INSERT INTO fournisseur (nom, email, telephone, adresse)
+SELECT * FROM (VALUES
+    ('Grands Moulins de Madagascar', 'commercial@gmm.example.mg', '+261 20 22 000 01', 'Antananarivo'),
+    ('Agro Distribution', 'ventes@agrodistrib.example.mg', '+261 20 22 000 02', 'Antsirabe'),
+    ('Papeterie Centrale', 'contact@papeterie-centrale.example.mg', '+261 20 22 000 03', 'Antananarivo'),
+    ('Info Plus', 'devis@infoplus.example.mg', '+261 20 22 000 04', 'Antananarivo'),
+    ('Mobilier Pro', 'commande@mobilierpro.example.mg', '+261 20 22 000 05', 'Toamasina')
+) AS v (nom, email, telephone, adresse)
+WHERE NOT EXISTS (SELECT 1 FROM fournisseur);

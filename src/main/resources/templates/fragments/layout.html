@@ -84,6 +84,42 @@
             <a th:href="@{/directeur/offres}" th:classappend="${pageCourante == '/directeur/offres'} ? 'actif'">
                 Offres à valider <span th:replace="~{fragments/layout :: pastille(${badges['directeurOffres']})}"></span>
             </a>
+            <a th:href="@{/directeur/achats}" th:classappend="${pageCourante == '/directeur/achats'} ? 'actif'">
+                Achats à valider <span th:replace="~{fragments/layout :: pastille(${badges['achatsDirection']})}"></span>
+            </a>
+        </th:block>
+
+        <!-- ===== Achats ===== -->
+        <div class="groupe">Achats</div>
+        <a th:href="@{/espace/achats}" th:classappend="${pageCourante == '/espace/achats'} ? 'actif'">Mes demandes d'achat</a>
+        <a th:href="@{/espace/achats/nouvelle}" th:classappend="${pageCourante == '/espace/achats/nouvelle'} ? 'actif'">Nouvelle demande d'achat</a>
+        <a th:if="${utilisateur.aRole('MANAGER')}" th:href="@{/manager/achats}" th:classappend="${pageCourante == '/manager/achats'} ? 'actif'">
+            Demandes à valider <span th:replace="~{fragments/layout :: pastille(${badges['achatsSuperieur']})}"></span>
+        </a>
+        <th:block th:if="${utilisateur.aRole('ACHAT')}">
+            <div class="groupe">Service achats</div>
+            <a th:href="@{/achat/demandes}" th:classappend="${pageCourante == '/achat/demandes'} ? 'actif'">
+                Demandes d'achat <span th:replace="~{fragments/layout :: pastille(${(badges['achatsStock'] ?: 0) + (badges['achatsConsultation'] ?: 0)})}"></span>
+            </a>
+            <a th:href="@{/achats/commandes}" th:classappend="${pageCourante == '/achats/commandes'} ? 'actif'">
+                Bons de commande <span th:replace="~{fragments/layout :: pastille(${badges['achatsCommandes']})}"></span>
+            </a>
+            <a th:href="@{/achat/reclamations}" th:classappend="${pageCourante == '/achat/reclamations'} ? 'actif'">
+                Réclamations <span th:replace="~{fragments/layout :: pastille(${badges['achatsReclamations']})}"></span>
+            </a>
+            <a th:href="@{/achat/stock}" th:classappend="${pageCourante == '/achat/stock'} ? 'actif'">Stock et catalogue</a>
+            <a th:href="@{/achat/fournisseurs}" th:classappend="${pageCourante == '/achat/fournisseurs'} ? 'actif'">Fournisseurs</a>
+        </th:block>
+        <th:block th:if="${utilisateur.aRole('FINANCE')}">
+            <div class="groupe">Finance · achats</div>
+            <a th:href="@{/finance/achats}" th:classappend="${pageCourante == '/finance/achats'} ? 'actif'">
+                Achats à valider <span th:replace="~{fragments/layout :: pastille(${badges['achatsFinance']})}"></span>
+            </a>
+            <a th:href="@{/finance/achats/factures}" th:classappend="${pageCourante == '/finance/achats/factures'} ? 'actif'">
+                Factures fournisseurs <span th:replace="~{fragments/layout :: pastille(${badges['achatsFactures']})}"></span>
+            </a>
+            <a th:href="@{/achats/commandes}" th:unless="${utilisateur.aRole('ACHAT')}" th:classappend="${pageCourante == '/achats/commandes'} ? 'actif'">Bons de commande</a>
+            <a th:href="@{/finance/achats/parametres}" th:classappend="${pageCourante == '/finance/achats/parametres'} ? 'actif'">Paramètres achats</a>
         </th:block>
     </th:block>
 

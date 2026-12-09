@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Stock et catalogue')}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1>Stock et catalogue</h1>
+                <p>Deux stocks par article : <strong>utilisable</strong> et <strong>quarantaine</strong> (produits de substitution ou douteux, en attente de décision).</p>
+            </div>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <table>
+                <thead>
+                <tr><th>Code</th><th>Article</th><th>Type</th><th class="nombre">Stock utilisable</th><th class="nombre">En quarantaine</th><th>Entrée en stock</th></tr>
+                </thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(articles)}"><td colspan="6" class="vide">Aucun article.</td></tr>
+                <tr th:each="a : ${articles}">
+                    <td th:text="${a.code}"></td>
+                    <td th:text="${a.libelle}"></td>
+                    <td th:text="${a.estMatierePremiere ? 'Matière première' : 'Autre'}"></td>
+                    <td class="nombre" th:text="${a.quantiteUtilisable} + ' ' + ${a.unite}"></td>
+                    <td class="nombre" th:text="${a.quantiteQuarantaine}"></td>
+                    <td>
+                        <form th:action="@{/achat/articles/{id}/entree(id=${a.id})}" method="post" class="actions">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <input type="number" name="quantite" min="1" class="qte" placeholder="Qté" required>
+                            <input type="text" name="motif" placeholder="Motif (inventaire…)">
+                            <button type="submit" class="bouton petit secondaire">Entrer</button>
+                        </form>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <form class="carte" th:action="@{/achat/articles}" th:object="${form}" method="post" novalidate>
+            <h2>Nouvel article</h2>
+            <input th:replace="~{fragments/layout :: csrf}">
+            <div class="ligne">
+                <div class="champ">
+                    <label for="code">Code</label>
+                    <input type="text" th:field="*{code}" placeholder="ex. FOU-STYLO">
+                    <div class="erreur-champ" th:errors="*{code}"></div>
+                </div>
+                <div class="champ">
+                    <label for="libelle">Libellé</label>
+                    <input type="text" th:field="*{libelle}">
+                    <div class="erreur-champ" th:errors="*{libelle}"></div>
+                </div>
+                <div class="champ">
+                    <label for="unite">Unité</label>
+                    <input type="text" th:field="*{unite}">
+                    <div class="erreur-champ" th:errors="*{unite}"></div>
+                </div>
+                <div class="champ">
+                    <label for="stockInitial">Stock initial</label>
+                    <input type="number" min="0" th:field="*{stockInitial}">
+                    <div class="erreur-champ" th:errors="*{stockInitial}"></div>
+                </div>
+            </div>
+            <div class="choix">
+                <label><input type="checkbox" th:field="*{estMatierePremiere}"><span>Matière première (circuit lancé directement par le service achats)</span></label>
+            </div>
+            <button type="submit" class="bouton">Ajouter au catalogue</button>
+        </form>
+
+        <div class="carte tableau-conteneur">
+            <h2>Derniers mouvements de stock</h2>
+            <table>
+                <thead><tr><th>Date</th><th>Article</th><th>Stock</th><th class="nombre">Quantité</th><th>Opération</th><th>Référence</th><th>Auteur</th></tr></thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(journal)}"><td colspan="7" class="vide">Aucun mouvement.</td></tr>
+                <tr th:each="m : ${journal}">
+                    <td th:text="${#temporals.format(m.date, 'dd/MM/yyyy HH:mm')}"></td>
+                    <td th:text="${m.article.libelle}"></td>
+                    <td th:text="${m.stock == 'UTILISABLE' ? 'Utilisable' : 'Quarantaine'}"></td>
+                    <td class="nombre" th:text="${m.quantite > 0 ? '+' : ''} + ${m.quantite}"></td>
+                    <td th:text="${m.type}"></td>
+                    <td th:text="${m.reference}"></td>
+                    <td th:text="${m.auteur}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+</body>
+</html>

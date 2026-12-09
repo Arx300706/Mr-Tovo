@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${bc.numero})}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1 th:text="'Bon de commande ' + ${bc.numero}">Bon de commande</h1>
+                <p>
+                    <span th:text="${bc.fournisseur.nom} + ' — demande '"></span>
+                    <a th:href="@{/achats/demandes/{id}(id=${bc.demande.id})}" th:text="${bc.demande.reference}"></a>
+                    <span th:text="' — émis le ' + ${#temporals.format(bc.dateEmission, 'dd/MM/yyyy')}"></span>
+                </p>
+            </div>
+            <div class="actions">
+                <a class="bouton" th:if="${peutRecevoir}" th:href="@{/achat/commandes/{id}/reception(id=${bc.id})}">Réceptionner</a>
+                <span th:replace="~{fragments/layout :: statut(${bc.statut.libelle})}"></span>
+            </div>
+        </div>
+
+        <div class="grille-2">
+            <div>
+                <!-- ===== Lignes de commande ===== -->
+                <div class="carte tableau-conteneur">
+                    <h2>Lignes de commande</h2>
+                    <table>
+                        <thead>
+                        <tr><th>Article</th><th class="nombre">Commandée</th><th class="nombre">Reçue (utilisable)</th><th class="nombre">Quarantaine</th>
+                            <th class="nombre">Retournée</th><th class="nombre">Surplus refusé</th><th class="nombre">Reliquat</th>
+                            <th class="nombre">Prix unitaire</th><th class="nombre">Montant dû</th></tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="l : ${bc.lignes}">
+                            <td th:text="${l.article.designation}"></td>
+                            <td class="nombre" th:text="${l.quantiteCommandee}"></td>
+                            <td class="nombre" th:text="${l.quantiteRecue}"></td>
+                            <td class="nombre" th:text="${l.quantiteQuarantaine}"></td>
+                            <td class="nombre" th:text="${l.quantiteRetournee}"></td>
+                            <td class="nombre" th:text="${l.quantiteSurplus}"></td>
+                            <td class="nombre" th:text="${l.reliquat()}"></td>
+                            <td class="nombre"><span th:replace="~{fragments/layout :: montant(${l.prixUnitaire})}"></span></td>
+                            <td class="nombre"><span th:replace="~{fragments/layout :: montant(${l.montantAccepte()})}"></span></td>
+                        </tr>
+                        <tr>
+                            <td colspan="7"><strong>Total commandé</strong> · livraison prévue le
+                                <span th:text="${bc.dateLivraisonPrevue != null ? #temporals.format(bc.dateLivraisonPrevue, 'dd/MM/yyyy') : '—'}"></span>
+                                · paiement à <span th:text="${bc.delaiPaiement}"></span> jours</td>
+                            <td class="nombre"><strong><span th:replace="~{fragments/layout :: montant(${bc.montantTotal})}"></span></strong></td>
+                            <td class="nombre"><strong><span th:replace="~{fragments/layout :: montant(${bc.montantDu()})}"></span></strong></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- ===== Actions par ligne : quarantaine et réclamation ===== -->
+                <div class="carte" th:if="${utilisateur.aRole('ACHAT') and !bc.statutEst('paye')}">
+                    <h2>Quarantaine et réclamations par ligne</h2>
+                    <div th:each="l : ${bc.lignes}" style="margin-bottom:1rem">
+                        <strong th:text="${l.article.designation}"></strong>
+                        <form th:if="${l.quantiteQuarantaine > 0}" method="post" class="actions"
+                              th:action="@{/achat/commandes/{id}/lignes/{idLigne}/quarantaine(id=${bc.id},idLigne=${l.id})}">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <span class="doux" th:text="${l.quantiteQuarantaine} + ' en quarantaine :'"></span>
+                            <input type="number" name="quantite" min="1" th:max="${l.quantiteQuarantaine}" th:value="${l.quantiteQuarantaine}" class="qte" required>
+                            <button type="submit" name="decision" value="liberer" class="bouton petit succes">Libérer (stock utilisable)</button>
+                            <button type="submit" name="decision" value="retourner" class="bouton petit danger">Renvoyer au fournisseur</button>
+                        </form>
+                        <details class="reclamation">
+                            <summary>Déclencher une réclamation sur cette ligne</summary>
+                            <form method="post" th:action="@{/achat/commandes/{id}/lignes/{idLigne}/reclamation(id=${bc.id},idLigne=${l.id})}" style="margin-top:.6rem">
+                                <input th:replace="~{fragments/layout :: csrf}">
+                                <div class="ligne">
+                                    <div class="champ">
+                                        <label>Cause</label>
+                                        <select name="cause" required>
+                                            <option value="">Choisir…</option>
+                                            <option value="MAUVAISE_QUALITE">Mauvaise qualité (déclenche un bon de retour)</option>
+                                            <option value="RETARD_LIVRAISON">Retard de livraison</option>
+                                            <option value="ANOMALIE">Anomalie</option>
+                                        </select>
+                                    </div>
+                                    <div class="champ">
+                                        <label>Quantité à renvoyer <span class="facultatif">(mauvaise qualité, max <span th:text="${l.quantiteRecue}"></span>)</span></label>
+                                        <input type="number" name="quantiteConcernee" min="1" th:max="${l.quantiteRecue}">
+                                    </div>
+                                </div>
+                                <div class="champ">
+                                    <label>Description du problème</label>
+                                    <textarea name="description" rows="2" required></textarea>
+                                </div>
+                                <button type="submit" class="bouton petit danger">Envoyer la réclamation au fournisseur (e-mail)</button>
+                            </form>
+                        </details>
+                    </div>
+                </div>
+
+                <!-- ===== Réceptions ===== -->
+                <div class="carte tableau-conteneur">
+                    <h2>Réceptions (BR / BL)</h2>
+                    <table>
+                        <thead><tr><th>BR</th><th>Date</th><th>BL</th><th>Réceptionnaire</th><th>Détail</th></tr></thead>
+                        <tbody>
+                        <tr th:if="${#lists.isEmpty(receptions)}"><td colspan="5" class="vide">Aucune réception.</td></tr>
+                        <tr th:each="r : ${receptions}">
+                            <td th:text="${r.numero}"></td>
+                            <td th:text="${#temporals.format(r.dateReception, 'dd/MM/yyyy')}"></td>
+                            <td>
+                                <span th:text="${r.numeroBl ?: 'sans BL'}"></span>
+                                <div class="hors-seuil" th:if="${r.ecartBl}">Écart BL ≠ BR</div>
+                            </td>
+                            <td th:text="${r.receptionnaire.nomComplet}"></td>
+                            <td>
+                                <div th:each="rl : ${r.lignes}"
+                                     th:text="${rl.ligneCommande.article.libelle} + ' : comptée ' + ${rl.quantiteComptee} + (${rl.quantiteBl != null} ? ' (BL ' + ${rl.quantiteBl} + ')' : '') + ', acceptée ' + ${rl.quantiteAcceptee} + ', quarantaine ' + ${rl.quantiteQuarantaine} + ', non conforme ' + ${rl.quantiteNonConforme} + ', surplus ' + ${rl.quantiteSurplus}"></div>
+                            </td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- ===== Bons de retour ===== -->
+                <div class="carte tableau-conteneur" th:if="${not #lists.isEmpty(retours)}">
+                    <h2>Bons de retour</h2>
+                    <table>
+                        <thead><tr><th>Bon</th><th>Article</th><th class="nombre">Quantité</th><th>Motif</th><th>Date</th></tr></thead>
+                        <tbody>
+                        <tr th:each="r : ${retours}">
+                            <td th:text="${r.numero}"></td>
+                            <td th:text="${r.ligneCommande.article.libelle}"></td>
+                            <td class="nombre" th:text="${r.quantite}"></td>
+                            <td th:text="${r.libelleMotif}"></td>
+                            <td th:text="${#temporals.format(r.dateCreation, 'dd/MM/yyyy HH:mm')}"></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- ===== Réclamations ===== -->
+                <div class="carte" th:if="${not #lists.isEmpty(reclamations)}">
+                    <h2>Réclamations</h2>
+                    <div th:each="r : ${reclamations}" style="margin-bottom:1rem">
+                        <strong th:text="${r.libelleCause} + ' — ' + ${r.ligneCommande.article.libelle}"></strong>
+                        <span th:replace="~{fragments/layout :: statut(${r.statut.libelle})}"></span>
+                        <div class="texte-long" th:text="${r.description}"></div>
+                        <div class="doux" th:text="${r.libelleEmail} + ' — par ' + ${r.auteur.nomComplet} + ' le ' + ${#temporals.format(r.dateCreation, 'dd/MM/yyyy HH:mm')}"></div>
+                        <div th:if="${r.resolution}" class="doux" th:text="'Résolution : ' + ${r.resolution}"></div>
+                        <form th:if="${r.estOuverte() and utilisateur.aRole('ACHAT')}" method="post" class="actions"
+                              th:action="@{/achat/reclamations/{id}/resoudre(id=${r.id})}">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <input type="hidden" name="retour" th:value="${bc.id}">
+                            <input type="text" name="resolution" placeholder="Comment a-t-elle été résolue ?" required style="flex:1">
+                            <button type="submit" class="bouton petit succes">Marquer comme résolue</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- ===== Facture et contrôle avant paiement ===== -->
+                <div class="carte">
+                    <h2>Facture et contrôle avant paiement</h2>
+                    <p th:if="${facture != null}">
+                        Facture <strong th:text="${facture.numeroFacture}"></strong> du
+                        <span th:text="${#temporals.format(facture.dateFacture, 'dd/MM/yyyy')}"></span> —
+                        <span th:replace="~{fragments/layout :: montant(${facture.montant})}"></span>
+                        <span th:replace="~{fragments/layout :: statut(${facture.statut.libelle})}"></span>
+                    </p>
+                    <div class="controle" th:each="c : ${controles}" th:classappend="${c.ok()} ? 'ok' : 'ko'">
+                        <span class="signe" th:text="${c.ok()} ? '✔' : '✘'"></span>
+                        <span><strong th:text="${c.libelle()}"></strong> <span class="doux" th:text="'— ' + ${c.detail()}"></span></span>
+                    </div>
+
+                    <div class="actions" th:if="${facture != null and !facture.statutEst('payee')}" style="margin-top:.8rem">
+                        <form th:if="${utilisateur.aRole('ACHAT')}" th:action="@{/achat/factures/{id}/recontroler(id=${facture.id})}" method="post">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <button type="submit" class="bouton secondaire petit">Relancer le contrôle</button>
+                        </form>
+                        <form th:if="${utilisateur.aRole('FINANCE')}" th:action="@{/finance/achats/factures/{id}/payer(id=${facture.id})}" method="post"
+                              data-confirmer="Payer cette facture ?">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <button type="submit" class="bouton succes petit">Payer la facture</button>
+                        </form>
+                    </div>
+
+                    <form th:if="${utilisateur.aRole('ACHAT') and (facture == null or !facture.statutEst('payee'))}" th:object="${formFacture}"
+                          th:action="@{/achat/commandes/{id}/facture(id=${bc.id})}" method="post" style="margin-top:1rem">
+                        <h3 th:text="${facture == null ? 'Enregistrer la facture du fournisseur' : 'Corriger la facture'}"></h3>
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="ligne">
+                            <div class="champ">
+                                <label for="numeroFacture">N° de facture</label>
+                                <input type="text" th:field="*{numeroFacture}" required>
+                            </div>
+                            <div class="champ">
+                                <label for="dateFacture">Date</label>
+                                <input type="date" th:field="*{dateFacture}" required>
+                            </div>
+                            <div class="champ">
+                                <label for="montant">Montant (Ar)</label>
+                                <input type="number" step="any" min="0" th:field="*{montant}" required>
+                            </div>
+                        </div>
+                        <button type="submit" class="bouton petit">Enregistrer et contrôler</button>
+                    </form>
+                </div>
+            </div>
+
+            <div>
+                <div th:replace="~{fragments/layout :: historique(${historique})}"></div>
+                <th:block th:if="${historiqueFacture != null}">
+                    <div th:replace="~{fragments/layout :: historique(${historiqueFacture})}"></div>
+                </th:block>
+            </div>
+        </div>
+    </main>
+</div>
+</body>
+</html>

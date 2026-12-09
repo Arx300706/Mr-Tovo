@@ -197,6 +197,23 @@ tr.mise-en-avant td { background: var(--primaire-clair); }
 .statut.valide-finance, .statut.valide, .statut.publie, .statut.succes { background: var(--succes-fond); color: var(--succes); }
 .statut.refuse-finance, .statut.rejete, .statut.refuse, .statut.annule, .statut.rompu { background: var(--erreur-fond); color: var(--erreur); }
 .statut.fin { background: var(--neutre-fond); color: var(--texte-doux); }
+/* Module achats */
+.statut.validee-superieur, .statut.consultation-fournisseurs, .statut.a-valider-comptable,
+.statut.a-valider-directeur-financier, .statut.a-valider-direction, .statut.emis,
+.statut.partiellement-recu, .statut.enregistree, .statut.ouverte { background: var(--alerte-fond); color: var(--alerte); }
+.statut.satisfaite-par-le-stock, .statut.commandee, .statut.recu, .statut.paye, .statut.payee,
+.statut.conforme, .statut.resolue { background: var(--succes-fond); color: var(--succes); }
+.statut.refusee, .statut.non-conforme { background: var(--erreur-fond); color: var(--erreur); }
+.controle { display: flex; gap: .5rem; align-items: baseline; padding: .35rem 0; border-bottom: 1px solid var(--bordure, #e5e7eb); }
+.controle:last-child { border-bottom: 0; }
+.controle .signe { font-weight: 700; width: 1.2rem; text-align: center; }
+.controle.ok .signe { color: var(--succes); }
+.controle.ko .signe { color: var(--erreur); }
+.pastille-offre { display: inline-block; padding: .1rem .5rem; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--succes-fond); color: var(--succes); }
+.hors-seuil { color: var(--erreur); font-weight: 600; }
+details.reclamation > summary { cursor: pointer; color: var(--erreur); font-size: .85rem; }
+.qte { width: 6rem; }
+
 
 /* ---------- Fiches (détail) ---------- */
 dl.fiche { display: grid; grid-template-columns: minmax(150px, 200px) 1fr; gap: .6rem 1.25rem; margin: 0; }

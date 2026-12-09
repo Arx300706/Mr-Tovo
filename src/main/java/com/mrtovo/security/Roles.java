@@ -9,6 +9,12 @@ public final class Roles {
     public static final String RH = "RH";
     public static final String FINANCE = "FINANCE";
     public static final String DIRECTEUR = "DIRECTEUR";
+    /** Département Achats (code ACH) : consultation des fournisseurs, commandes, réception. */
+    public static final String ACHAT = "ACHAT";
+    /** Poste marqué « chef comptable » : valide les achats sous le seuil. */
+    public static final String CHEF_COMPTABLE = "CHEF_COMPTABLE";
+    /** Manager du département Finance : valide les achats au-dessus du seuil et règle les paramètres. */
+    public static final String DAF = "DAF";
 
     private Roles() {
     }

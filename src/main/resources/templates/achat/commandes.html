@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Bons de commande')}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1>Bons de commande</h1>
+                <p th:text="${#lists.size(commandes)} + ' bon(s) de commande'"></p>
+            </div>
+        </div>
+
+        <div class="filtres">
+            <a th:href="@{/achats/commandes}" th:classappend="${filtre == ''} ? 'actif'">tous</a>
+            <a th:href="@{/achats/commandes(filtre='a-recevoir')}" th:classappend="${filtre == 'a-recevoir'} ? 'actif'">à recevoir</a>
+            <a th:href="@{/achats/commandes(filtre='recues')}" th:classappend="${filtre == 'recues'} ? 'actif'">reçues</a>
+            <a th:href="@{/achats/commandes(filtre='payees')}" th:classappend="${filtre == 'payees'} ? 'actif'">payées</a>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <table>
+                <thead><tr><th>Bon de commande</th><th>Fournisseur</th><th>Demande</th><th class="nombre">Montant</th><th>Livraison prévue</th><th>Statut</th><th></th></tr></thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(commandes)}"><td colspan="7" class="vide">Aucun bon de commande.</td></tr>
+                <tr th:each="c : ${commandes}">
+                    <td><a th:href="@{/achats/commandes/{id}(id=${c.id})}" th:text="${c.numero}"></a></td>
+                    <td th:text="${c.fournisseur.nom}"></td>
+                    <td><a th:href="@{/achats/demandes/{id}(id=${c.demande.id})}" th:text="${c.demande.reference}"></a></td>
+                    <td class="nombre"><span th:replace="~{fragments/layout :: montant(${c.montantTotal})}"></span></td>
+                    <td th:text="${c.dateLivraisonPrevue != null ? #temporals.format(c.dateLivraisonPrevue, 'dd/MM/yyyy') : '—'}"></td>
+                    <td><span th:replace="~{fragments/layout :: statut(${c.statut.libelle})}"></span></td>
+                    <td><a class="bouton petit secondaire" th:href="@{/achats/commandes/{id}(id=${c.id})}">Ouvrir</a></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+</body>
+</html>

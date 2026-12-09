@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Réclamations')}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1>Réclamations fournisseurs</h1>
+                <p th:text="${#lists.size(reclamations)} + ' réclamation(s) — une réclamation ouverte bloque le paiement de la facture (paramétrable)'"></p>
+            </div>
+        </div>
+
+        <div class="filtres">
+            <a th:each="s : ${statuts}" th:href="@{/achat/reclamations(statut=${s.libelle})}" th:text="${s.libelle}"
+               th:classappend="${statut == s.libelle} ? 'actif'"></a>
+            <a th:href="@{/achat/reclamations(statut='')}" th:classappend="${statut == ''} ? 'actif'">toutes</a>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <table>
+                <thead><tr><th>Date</th><th>Bon de commande</th><th>Article</th><th>Cause</th><th>Description</th><th>E-mail</th><th>Statut</th><th></th></tr></thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(reclamations)}"><td colspan="8" class="vide">Aucune réclamation.</td></tr>
+                <tr th:each="r : ${reclamations}">
+                    <td th:text="${#temporals.format(r.dateCreation, 'dd/MM/yyyy')}"></td>
+                    <td><a th:href="@{/achats/commandes/{id}(id=${r.ligneCommande.bonCommande.id})}" th:text="${r.ligneCommande.bonCommande.numero}"></a></td>
+                    <td th:text="${r.ligneCommande.article.libelle}"></td>
+                    <td th:text="${r.libelleCause}"></td>
+                    <td class="texte-long" th:text="${r.description}"></td>
+                    <td th:text="${r.libelleEmail}"></td>
+                    <td><span th:replace="~{fragments/layout :: statut(${r.statut.libelle})}"></span></td>
+                    <td>
+                        <form th:if="${r.estOuverte()}" method="post" th:action="@{/achat/reclamations/{id}/resoudre(id=${r.id})}">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <input type="text" name="resolution" placeholder="Résolution" required>
+                            <button type="submit" class="bouton petit succes">Résoudre</button>
+                        </form>
+                        <span class="doux" th:unless="${r.estOuverte()}" th:text="${r.resolution}"></span>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+</body>
+</html>

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${titre})}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1 th:text="${titre}">Demandes d'achat</h1>
+                <p th:text="${#lists.size(demandes)} + ' demande(s)'"></p>
+            </div>
+            <a class="bouton" th:if="${peutCreer}" th:href="@{/espace/achats/nouvelle}">Nouvelle demande d'achat</a>
+        </div>
+
+        <div class="filtres" th:if="${statuts}">
+            <a th:each="s : ${statuts}" th:href="@{${urlFiltre}(statut=${s.libelle})}" th:text="${s.libelle}"
+               th:classappend="${statut == s.libelle} ? 'actif'"></a>
+            <a th:href="@{${urlFiltre}(statut='')}" th:classappend="${statut == ''} ? 'actif'">tous</a>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <table>
+                <thead>
+                <tr>
+                    <th>Référence</th><th>Objet</th><th>Demandeur</th><th>Type</th><th class="nombre">Articles</th>
+                    <th th:if="${vueMontant}" class="nombre">Montant retenu</th><th>Statut</th><th>Créée le</th><th></th>
+                </tr>
+                </thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(demandes)}"><td th:colspan="${vueMontant} ? 9 : 8" class="vide">Aucune demande.</td></tr>
+                <tr th:each="d : ${demandes}">
+                    <td><a th:href="@{/achats/demandes/{id}(id=${d.id})}" th:text="${d.reference}"></a></td>
+                    <td th:text="${d.objet}"></td>
+                    <td th:text="${d.demandeur.nomComplet} + ' · ' + ${d.departement.libelle}"></td>
+                    <td th:text="${d.estMatierePremiere() ? 'Matière première' : 'Hors matière première'}"></td>
+                    <td class="nombre" th:text="${#lists.size(d.lignes)}"></td>
+                    <td th:if="${vueMontant}" class="nombre"><span th:replace="~{fragments/layout :: montant(${d.montantRetenu})}"></span></td>
+                    <td><span th:replace="~{fragments/layout :: statut(${d.statut.libelle})}"></span></td>
+                    <td th:text="${#temporals.format(d.dateCreation, 'dd/MM/yyyy HH:mm')}"></td>
+                    <td><a class="bouton petit secondaire" th:href="@{/achats/demandes/{id}(id=${d.id})}">Ouvrir</a></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </main>
+</div>
+</body>
+</html>

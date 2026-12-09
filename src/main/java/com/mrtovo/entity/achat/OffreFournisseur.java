@@ -1,0 +1,53 @@
+package com.mrtovo.entity.achat;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+import org.hibernate.annotations.CreationTimestamp;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Offre (proforma) d'un fournisseur pour une demande d'achat. */
+@Entity
+@Table(name = "offre_fournisseur")
+@Getter
+@Setter
+public class OffreFournisseur {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "id_offre_fournisseur")
+    private Integer id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "id_demande_achat")
+    private DemandeAchat demande;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "id_fournisseur")
+    private Fournisseur fournisseur;
+
+    private String referenceProforma;
+
+    /** Délai de livraison en jours. */
+    private int delaiLivraison;
+
+    /** Délai de paiement accordé en jours. */
+    private int delaiPaiement;
+
+    private BigDecimal montantTotal;
+
+    @Column(columnDefinition = "text")
+    private String commentaire;
+
+    @CreationTimestamp
+    @Column(updatable = false)
+    private LocalDateTime dateSaisie;
+
+    @OneToMany(mappedBy = "offre", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
+    private List<OffreFournisseurLigne> lignes = new ArrayList<>();
+}

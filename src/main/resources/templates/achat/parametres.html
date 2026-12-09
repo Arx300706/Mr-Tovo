@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Paramètres achats')}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1>Paramètres du workflow d'achat</h1>
+                <p th:text="${peutModifier} ? 'Réglez le seuil de validation, les écarts entre fournisseurs et les priorités.' : 'Lecture seule : seule la direction financière peut modifier ces paramètres.'"></p>
+            </div>
+        </div>
+
+        <form class="carte" th:action="@{/finance/achats/parametres}" th:object="${form}" method="post" novalidate>
+            <input th:replace="~{fragments/layout :: csrf}">
+            <fieldset th:disabled="${!peutModifier}">
+                <legend>Validation des demandes</legend>
+                <div class="ligne">
+                    <div class="champ">
+                        <label for="seuilValidation">Seuil de validation (Ar)</label>
+                        <input type="number" min="0" step="any" th:field="*{seuilValidation}">
+                        <div class="aide">Jusqu'au seuil : chef comptable. Au-dessus : direction financière obligatoire.</div>
+                        <div class="erreur-champ" th:errors="*{seuilValidation}"></div>
+                    </div>
+                    <div class="champ">
+                        <label for="nbMinFournisseurs">Nombre minimum de fournisseurs consultés</label>
+                        <input type="number" min="1" th:field="*{nbMinFournisseurs}">
+                        <div class="erreur-champ" th:errors="*{nbMinFournisseurs}"></div>
+                    </div>
+                </div>
+            </fieldset>
+
+            <fieldset th:disabled="${!peutModifier}">
+                <legend>Écarts entre fournisseurs (deux offres sont « à égalité » sous ces seuils)</legend>
+                <div class="ligne">
+                    <div class="champ">
+                        <label for="ecartPrixPct">Écart de prix (% du montant total)</label>
+                        <input type="number" min="0" step="any" th:field="*{ecartPrixPct}">
+                        <div class="erreur-champ" th:errors="*{ecartPrixPct}"></div>
+                    </div>
+                    <div class="champ">
+                        <label for="ecartLivraisonJours">Écart de livraison (jours)</label>
+                        <input type="number" min="0" th:field="*{ecartLivraisonJours}">
+                        <div class="erreur-champ" th:errors="*{ecartLivraisonJours}"></div>
+                    </div>
+                    <div class="champ">
+                        <label for="ecartPaiementJours">Écart de paiement (jours)</label>
+                        <input type="number" min="0" th:field="*{ecartPaiementJours}">
+                        <div class="erreur-champ" th:errors="*{ecartPaiementJours}"></div>
+                    </div>
+                </div>
+                <div class="aide">Les écarts sont calculés sur le montant total de l'offre, pas sur le prix unitaire.</div>
+            </fieldset>
+
+            <fieldset th:disabled="${!peutModifier}">
+                <legend>Ordre de priorité des critères</legend>
+                <div class="ligne">
+                    <div class="champ" th:each="n : ${#numbers.sequence(1, 3)}">
+                        <label th:text="${n} + (${n == 1} ? 're' : 'e') + ' priorité'"></label>
+                        <select th:field="*{__${'priorite' + n}__}">
+                            <option th:each="c : ${criteres}" th:value="${c}"
+                                    th:text="${c == 'PRIX' ? 'Prix (montant total le plus bas)' : (c == 'LIVRAISON' ? 'Livraison (délai le plus court)' : 'Paiement (délai le plus long)')}"></option>
+                        </select>
+                    </div>
+                </div>
+                <div class="aide">À prix égal : livraison la plus rapide ; à prix et délai égaux : délai de paiement le plus long.</div>
+            </fieldset>
+
+            <fieldset th:disabled="${!peutModifier}">
+                <legend>Réclamations</legend>
+                <div class="choix">
+                    <label><input type="checkbox" th:field="*{blocagePaiementReclamation}"><span>Bloquer le paiement tant qu'une réclamation est ouverte</span></label>
+                </div>
+            </fieldset>
+
+            <div class="actions-formulaire" th:if="${peutModifier}">
+                <button type="submit" class="bouton bouton-large">Enregistrer les paramètres</button>
+            </div>
+        </form>
+    </main>
+</div>
+</body>
+</html>

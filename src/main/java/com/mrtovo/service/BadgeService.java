@@ -2,6 +2,8 @@ package com.mrtovo.service;
 
 import com.mrtovo.entity.reference.*;
 import com.mrtovo.repository.*;
+import com.mrtovo.repository.achat.*;
+import com.mrtovo.service.achat.DemandeAchatService;
 import com.mrtovo.security.Roles;
 import com.mrtovo.security.UtilisateurConnecte;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,11 @@ public class BadgeService {
     private final PropositionRepository propositionRepository;
     private final ContratRepository contratRepository;
     private final NotificationService notificationService;
+    private final DemandeAchatRepository demandeAchatRepository;
+    private final BonCommandeRepository bonCommandeRepository;
+    private final FactureRepository factureRepository;
+    private final ReclamationRepository reclamationRepository;
+    private final DemandeAchatService demandeAchatService;
 
     public Map<String, Long> calculer(UtilisateurConnecte u) {
         Map<String, Long> b = new HashMap<>();
@@ -38,6 +45,24 @@ public class BadgeService {
             b.put("propositions", propositionRepository.countByCandidatureCompteIdAndStatutLibelle(u.getId(), StatutProposition.ENREGISTRE));
             b.put("contrats", contratRepository.countByCandidatureCompteIdAndStatutLibelle(u.getId(), StatutContrat.CREE));
             return b;
+        }
+        // Achats : ce qui attend une action de l'utilisateur
+        if (u.aRole(Roles.MANAGER)) {
+            b.put("achatsSuperieur", (long) demandeAchatService.aValiderParSuperieur(u).size());
+        }
+        if (u.aRole(Roles.ACHAT)) {
+            b.put("achatsStock", demandeAchatRepository.countByStatutLibelle(StatutDemandeAchat.VALIDEE_SUPERIEUR));
+            b.put("achatsConsultation", demandeAchatRepository.countByStatutLibelle(StatutDemandeAchat.CONSULTATION));
+            b.put("achatsCommandes", bonCommandeRepository.countByStatutLibelleIn(
+                    List.of(StatutBonCommande.EMIS, StatutBonCommande.PARTIELLEMENT_RECU)));
+            b.put("achatsReclamations", reclamationRepository.countByStatutLibelle(StatutReclamation.OUVERTE));
+        }
+        if (u.aRole(Roles.FINANCE)) {
+            b.put("achatsFinance", (long) demandeAchatService.aValiderFinance(u).size());
+            b.put("achatsFactures", factureRepository.countByStatutLibelle(StatutFacture.CONFORME));
+        }
+        if (u.aRole(Roles.DIRECTEUR)) {
+            b.put("achatsDirection", demandeAchatRepository.countByStatutLibelle(StatutDemandeAchat.A_VALIDER_DIRECTION));
         }
         if (u.aRole(Roles.RH)) {
             b.put("rhBesoinsCrees", besoinRepository.countByStatutLibelle(StatutBesoin.CREE));

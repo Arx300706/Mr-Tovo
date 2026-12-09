@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<body>
+
+<!-- Décision d'un valideur : un commentaire, puis Valider ou Refuser (le refus exige un motif) -->
+<form th:fragment="decision(valider, libelle, refuser)" method="post" th:action="@{${valider}}">
+    <input th:replace="~{fragments/layout :: csrf}">
+    <div class="champ">
+        <label>Commentaire <span class="doux" th:if="${refuser}">(obligatoire pour un refus)</span></label>
+        <textarea name="commentaire" rows="2"></textarea>
+    </div>
+    <div class="actions">
+        <button type="submit" class="bouton succes" th:text="${libelle}">Valider</button>
+        <button type="submit" class="bouton danger" th:if="${refuser}" th:formaction="@{${refuser}}">Refuser</button>
+    </div>
+</form>
+
+</body>
+</html>

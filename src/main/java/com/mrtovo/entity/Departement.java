@@ -14,6 +14,7 @@ public class Departement {
     public static final String CODE_DIRECTION = "DIR";
     public static final String CODE_RH = "RH";
     public static final String CODE_FINANCE = "FIN";
+    public static final String CODE_ACHATS = "ACH";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -35,6 +35,9 @@ public class Poste {
 
     private boolean estOccupe;
 
+    /** Chef comptable : valide les demandes d'achat dont le montant ne dépasse pas le seuil. */
+    private boolean estChefComptable;
+
     private boolean estActif = true;
 
     @Generated(event = {EventType.INSERT, EventType.UPDATE})

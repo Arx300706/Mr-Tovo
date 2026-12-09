@@ -59,6 +59,11 @@
 			<artifactId>postgresql</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- Envoi des réclamations aux fournisseurs par e-mail (actif seulement si spring.mail.host est défini) -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-mail</artifactId>
+		</dependency>
 		<!-- Génération du contrat de travail en PDF -->
 		<dependency>
 			<groupId>com.github.librepdf</groupId>

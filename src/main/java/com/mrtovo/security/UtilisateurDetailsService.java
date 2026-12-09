@@ -53,7 +53,8 @@ public class UtilisateurDetailsService implements UserDetailsService {
         if (poste != null) {
             if (poste.isEstDirecteur()) {
                 // Le directeur peut tout voir et tout faire
-                roles.addAll(Set.of(Roles.DIRECTEUR, Roles.MANAGER, Roles.RH, Roles.FINANCE));
+                roles.addAll(Set.of(Roles.DIRECTEUR, Roles.MANAGER, Roles.RH, Roles.FINANCE,
+                        Roles.ACHAT, Roles.CHEF_COMPTABLE, Roles.DAF));
             }
             if (poste.isEstManager()) {
                 roles.add(Roles.MANAGER);
@@ -63,6 +64,15 @@ public class UtilisateurDetailsService implements UserDetailsService {
             }
             if (departement != null && Departement.CODE_FINANCE.equals(departement.getCode())) {
                 roles.add(Roles.FINANCE);
+                if (poste.isEstManager()) {
+                    roles.add(Roles.DAF);
+                }
+            }
+            if (poste.isEstChefComptable()) {
+                roles.add(Roles.CHEF_COMPTABLE);
+            }
+            if (departement != null && Departement.CODE_ACHATS.equals(departement.getCode())) {
+                roles.add(Roles.ACHAT);
             }
         }
         return new UtilisateurConnecte(UtilisateurConnecte.Type.EMPLOYE, employe.getId(), employe.getMatricule(),

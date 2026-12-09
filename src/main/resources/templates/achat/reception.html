@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Réception')}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1 th:text="'Réception — ' + ${bc.numero}">Réception</h1>
+                <p th:text="${bc.fournisseur.nom} + ' · bon de réception (BR) établi par le réceptionnaire'"></p>
+            </div>
+            <span th:replace="~{fragments/layout :: statut(${bc.statut.libelle})}"></span>
+        </div>
+
+        <div class="message info">
+            Comptez la marchandise reçue (BR). Si le livreur fournit un bon de livraison (BL), saisissez aussi sa quantité : un écart BL / BR est signalé.
+            Un <strong>surplus</strong> (au-delà de la quantité commandée) n'est ni accepté ni payé ; un produit <strong>non conforme</strong> fait l'objet d'un bon de retour ;
+            un produit de <strong>substitution ou douteux</strong> est placé en quarantaine. Une livraison partielle laisse un <strong>reliquat</strong>.
+        </div>
+
+        <form class="carte" th:action="@{/achat/commandes/{id}/reception(id=${bc.id})}" th:object="${form}" method="post">
+            <input th:replace="~{fragments/layout :: csrf}">
+            <div class="ligne">
+                <div class="champ">
+                    <label for="dateReception">Date de réception</label>
+                    <input type="date" th:field="*{dateReception}" th:max="${#temporals.format(#temporals.createToday(), 'yyyy-MM-dd')}" required>
+                </div>
+                <div class="champ">
+                    <label for="numeroBl">N° du bon de livraison (BL) <span class="facultatif">(s'il existe)</span></label>
+                    <input type="text" th:field="*{numeroBl}">
+                </div>
+            </div>
+
+            <div class="tableau-conteneur">
+                <table>
+                    <thead>
+                    <tr>
+                        <th>Article</th><th class="nombre">Commandée</th><th class="nombre">Déjà acceptée</th><th class="nombre">Reliquat</th>
+                        <th>Qté sur le BL</th><th>Qté comptée (BR)</th><th>dont non conforme</th><th>dont quarantaine</th><th>Remarque</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="l, st : ${bc.lignes}">
+                        <td>
+                            <span th:text="${l.article.designation}"></span>
+                            <input type="hidden" th:field="*{lignes[__${st.index}__].idLigne}">
+                        </td>
+                        <td class="nombre" th:text="${l.quantiteCommandee}"></td>
+                        <td class="nombre" th:text="${l.quantiteRecue}"></td>
+                        <td class="nombre" th:text="${l.reliquat()}"></td>
+                        <td><input type="number" min="0" class="qte" th:field="*{lignes[__${st.index}__].quantiteBl}"></td>
+                        <td><input type="number" min="0" class="qte" th:field="*{lignes[__${st.index}__].quantiteComptee}"></td>
+                        <td><input type="number" min="0" class="qte" th:field="*{lignes[__${st.index}__].quantiteNonConforme}"></td>
+                        <td><input type="number" min="0" class="qte" th:field="*{lignes[__${st.index}__].quantiteQuarantaine}"></td>
+                        <td><input type="text" th:field="*{lignes[__${st.index}__].commentaire}"></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="champ" style="margin-top:1rem">
+                <label for="commentaire">Commentaire</label>
+                <textarea th:field="*{commentaire}" rows="2"></textarea>
+            </div>
+            <div class="actions-formulaire">
+                <button type="submit" class="bouton bouton-large">Enregistrer le bon de réception</button>
+                <a class="bouton secondaire" th:href="@{/achats/commandes/{id}(id=${bc.id})}">Annuler</a>
+            </div>
+        </form>
+    </main>
+</div>
+</body>
+</html>

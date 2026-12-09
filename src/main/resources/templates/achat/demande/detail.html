@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${demande.reference})}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1 th:text="${demande.reference} + ' : ' + ${demande.objet}">Demande</h1>
+                <p th:text="${demande.demandeur.nomComplet} + ' · ' + ${demande.departement.libelle} + ' — le ' + ${#temporals.format(demande.dateCreation, 'dd/MM/yyyy')}"></p>
+            </div>
+            <span th:replace="~{fragments/layout :: statut(${demande.statut.libelle})}"></span>
+        </div>
+
+        <div class="grille-2">
+            <div>
+                <!-- ===== La demande ===== -->
+                <div class="carte">
+                    <h2>La demande</h2>
+                    <dl class="fiche">
+                        <dt>Circuit</dt><dd th:text="${demande.estMatierePremiere() ? 'Matière première (lancée par le service achats)' : 'Hors matière première (circuit standard)'}"></dd>
+                        <dt>Demandeur</dt><dd th:text="${demande.demandeur.nomComplet} + ' (' + ${demande.demandeur.matricule} + ')'"></dd>
+                        <dt>Canal</dt><dd th:text="${demande.canal == 'EMAIL' ? 'E-mail (saisie par le service achats)' : 'Système'}"></dd>
+                        <dt>Date souhaitée</dt><dd th:text="${demande.dateSouhaitee != null ? #temporals.format(demande.dateSouhaitee, 'dd/MM/yyyy') : '—'}"></dd>
+                        <dt th:if="${demande.besoin != null}">Besoin en personnel</dt>
+                        <dd th:if="${demande.besoin != null}">
+                            <a th:href="@{/besoins/{id}(id=${demande.besoin.id})}" th:text="'n°' + ${demande.besoin.id} + ' : ' + ${demande.besoin.intitule}"></a>
+                        </dd>
+                        <dt>Motif</dt><dd class="texte-long" th:text="${demande.motif}"></dd>
+                    </dl>
+                </div>
+
+                <!-- ===== Articles et stock ===== -->
+                <div class="carte tableau-conteneur">
+                    <h2>Articles et stock</h2>
+                    <table>
+                        <thead>
+                        <tr><th>Article</th><th class="nombre">Demandée</th><th class="nombre">Stock utilisable actuel</th>
+                            <th class="nombre">Servie du stock</th><th class="nombre">À acheter</th></tr>
+                        </thead>
+                        <tbody>
+                        <tr th:each="l : ${demande.lignes}">
+                            <td th:text="${l.article.designation}"></td>
+                            <td class="nombre" th:text="${l.quantiteDemandee} + ' ' + ${l.article.unite}"></td>
+                            <td class="nombre" th:text="${l.article.quantiteUtilisable}"></td>
+                            <td class="nombre" th:text="${demande.stockControle()} ? ${l.quantiteStock} : '—'"></td>
+                            <td class="nombre" th:text="${demande.stockControle()} ? ${l.quantiteAAcheter} : '—'"></td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- ===== Supérieur hiérarchique ===== -->
+                <div class="carte" th:if="${peutValiderSuperieur}">
+                    <h2>Validation du supérieur hiérarchique</h2>
+                    <p class="doux">Validez cette demande pour la transmettre au service achats.</p>
+                    <div th:replace="~{fragments/achat :: decision('/manager/achats/' + ${demande.id} + '/valider', 'Valider la demande', '/achats/demandes/' + ${demande.id} + '/refuser')}"></div>
+                </div>
+
+                <!-- ===== Contrôle du stock (service achats) ===== -->
+                <div class="carte" th:if="${peutControlerStock}">
+                    <h2>Contrôle du stock</h2>
+                    <p class="doux">Avant tout achat, le stock réel est consulté. Ce qui est disponible est servi depuis le stock ;
+                        si tout est disponible, aucun achat n'est lancé, sinon on passe à la consultation des fournisseurs.</p>
+                    <div class="actions">
+                        <form th:action="@{/achat/demandes/{id}/controle-stock(id=${demande.id})}" method="post">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <button type="submit" class="bouton">Contrôler le stock</button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- ===== Consultation des fournisseurs ===== -->
+                <div class="carte" th:if="${consultation or not #lists.isEmpty(offres)}">
+                    <h2>Consultation des fournisseurs</h2>
+                    <p class="doux" th:text="${#lists.size(offres)} + ' offre(s) saisie(s) sur ' + ${nbMin} + ' minimum. Le montant total est comparé (jamais le prix unitaire).'"></p>
+
+                    <form th:action="@{/achat/demandes/{id}/choisir(id=${demande.id})}" method="post">
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="tableau-conteneur">
+                            <table>
+                                <thead>
+                                <tr>
+                                    <th th:if="${peutSaisirOffre}"></th>
+                                    <th>Fournisseur</th><th class="nombre">Montant total</th>
+                                    <th class="nombre">Livraison</th><th class="nombre">Paiement</th>
+                                    <th class="nombre">Écart prix</th><th class="nombre">Écart livraison</th><th class="nombre">Écart paiement</th>
+                                    <th></th>
+                                </tr>
+                                </thead>
+                                <tbody>
+                                <tr th:if="${#lists.isEmpty(offres)}"><td colspan="9" class="vide">Aucune offre saisie.</td></tr>
+                                <tr th:each="o : ${offres}" th:classappend="${o.proposee()} ? 'mise-en-avant'">
+                                    <td th:if="${peutSaisirOffre}"><input type="radio" name="idOffre" th:value="${o.offre().id}"></td>
+                                    <td>
+                                        <strong th:text="${o.offre().fournisseur.nom}"></strong>
+                                        <div class="doux" th:if="${o.offre().referenceProforma}" th:text="'Proforma ' + ${o.offre().referenceProforma}"></div>
+                                    </td>
+                                    <td class="nombre"><span th:replace="~{fragments/layout :: montant(${o.offre().montantTotal})}"></span></td>
+                                    <td class="nombre" th:text="${o.offre().delaiLivraison} + ' j'"></td>
+                                    <td class="nombre" th:text="${o.offre().delaiPaiement} + ' j'"></td>
+                                    <td class="nombre" th:classappend="${o.ecarts().prixHorsSeuil()} ? 'hors-seuil'" th:text="'+' + ${o.ecarts().prixPct()} + ' %'"></td>
+                                    <td class="nombre" th:classappend="${o.ecarts().livraisonHorsSeuil()} ? 'hors-seuil'" th:text="'+' + ${o.ecarts().livraisonJours()} + ' j'"></td>
+                                    <td class="nombre" th:classappend="${o.ecarts().paiementHorsSeuil()} ? 'hors-seuil'" th:text="'−' + ${o.ecarts().paiementJours()} + ' j'"></td>
+                                    <td>
+                                        <span class="pastille-offre" th:if="${o.proposee()}">Proposée</span>
+                                        <span class="pastille-offre" th:if="${demande.offreRetenue != null and demande.offreRetenue.id == o.offre().id}">Retenue</span>
+                                    </td>
+                                </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                        <p class="doux" th:if="${not #lists.isEmpty(offres)}"
+                           th:text="'Écarts calculés sur le montant total par rapport à la meilleure offre ; en rouge : au-delà des seuils (prix ' + ${regles.ecartPrixPct()} + ' %, livraison ' + ${regles.ecartLivraison()} + ' j, paiement ' + ${regles.ecartPaiement()} + ' j). Priorité : ' + ${#strings.listJoin(regles.ordre(), ' > ')} + '. À égalité : livraison la plus rapide, puis paiement le plus long.'"></p>
+                        <div th:if="${peutSaisirOffre and not #lists.isEmpty(offres)}">
+                            <div class="champ">
+                                <label for="justification">Justification <span class="facultatif">(obligatoire si vous ne retenez pas l'offre proposée)</span></label>
+                                <textarea id="justification" name="justification" rows="2"></textarea>
+                            </div>
+                            <button type="submit" class="bouton">Retenir ce fournisseur et transmettre à la finance</button>
+                        </div>
+                    </form>
+
+                    <div class="actions" th:if="${peutSaisirOffre and not #lists.isEmpty(offres)}" style="margin-top:.8rem">
+                        <form th:each="o : ${offres}" th:action="@{/achat/demandes/{id}/offres/{idOffre}/supprimer(id=${demande.id},idOffre=${o.offre().id})}"
+                              method="post" data-confirmer="Supprimer cette offre ?">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <button type="submit" class="bouton danger petit" th:text="'Supprimer l’offre de ' + ${o.offre().fournisseur.nom}"></button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- ===== Saisie d'une offre ===== -->
+                <div class="carte" th:if="${peutSaisirOffre}">
+                    <h2>Saisir une offre (proforma)</h2>
+                    <form th:action="@{/achat/demandes/{id}/offres(id=${demande.id})}" method="post">
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="ligne">
+                            <div class="champ">
+                                <label for="idFournisseur">Fournisseur</label>
+                                <select id="idFournisseur" name="idFournisseur" required>
+                                    <option value="">Choisir…</option>
+                                    <option th:each="f : ${fournisseurs}" th:value="${f.id}" th:text="${f.nom}"></option>
+                                </select>
+                            </div>
+                            <div class="champ">
+                                <label for="referenceProforma">N° de proforma <span class="facultatif">(facultatif)</span></label>
+                                <input type="text" id="referenceProforma" name="referenceProforma">
+                            </div>
+                        </div>
+                        <div class="ligne">
+                            <div class="champ">
+                                <label for="delaiLivraison">Délai de livraison (jours)</label>
+                                <input type="number" id="delaiLivraison" name="delaiLivraison" min="0" required>
+                            </div>
+                            <div class="champ">
+                                <label for="delaiPaiement">Délai de paiement (jours)</label>
+                                <input type="number" id="delaiPaiement" name="delaiPaiement" min="0" required>
+                            </div>
+                        </div>
+                        <div class="tableau-conteneur">
+                            <table>
+                                <thead><tr><th>Article</th><th class="nombre">Quantité à acheter</th><th class="nombre">Prix unitaire (Ar)</th></tr></thead>
+                                <tbody>
+                                <th:block th:each="l : ${demande.lignes}">
+                                    <tr th:if="${l.quantiteAAcheter > 0}">
+                                        <td th:text="${l.article.designation}"></td>
+                                        <td class="nombre" th:text="${l.quantiteAAcheter} + ' ' + ${l.article.unite}"></td>
+                                        <td class="nombre"><input type="number" min="0" step="any" th:name="'prix[' + ${l.id} + ']'" required></td>
+                                    </tr>
+                                </th:block>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="champ">
+                            <label for="commentaire-offre">Commentaire <span class="facultatif">(facultatif)</span></label>
+                            <textarea id="commentaire-offre" name="commentaire" rows="2"></textarea>
+                        </div>
+                        <button type="submit" class="bouton">Enregistrer l'offre</button>
+                    </form>
+                </div>
+
+                <!-- ===== Fournisseur retenu et seuil ===== -->
+                <div class="carte" th:if="${demande.offreRetenue != null}">
+                    <h2>Fournisseur retenu</h2>
+                    <dl class="fiche">
+                        <dt>Fournisseur</dt><dd th:text="${demande.offreRetenue.fournisseur.nom}"></dd>
+                        <dt>Montant</dt><dd><span th:replace="~{fragments/layout :: montant(${demande.montantRetenu})}"></span></dd>
+                        <dt>Seuil de validation</dt>
+                        <dd>
+                            <span th:replace="~{fragments/layout :: montant(${seuil})}"></span> —
+                            <span th:text="${demande.montantRetenu.compareTo(seuil) > 0} ? 'au-dessus : validation obligatoire de la direction financière' : 'jusqu’au seuil : validation du chef comptable'"></span>
+                        </dd>
+                        <dt th:if="${demande.justificationChoix}">Justification</dt>
+                        <dd class="texte-long" th:if="${demande.justificationChoix}" th:text="${demande.justificationChoix}"></dd>
+                        <dt th:if="${bonCommande != null}">Bon de commande</dt>
+                        <dd th:if="${bonCommande != null}">
+                            <a th:if="${peutVoirCommande}" th:href="@{/achats/commandes/{id}(id=${bonCommande.id})}" th:text="${bonCommande.numero}"></a>
+                            <span th:unless="${peutVoirCommande}" th:text="${bonCommande.numero}"></span>
+                            <span th:replace="~{fragments/layout :: statut(${bonCommande.statut.libelle})}"></span>
+                        </dd>
+                    </dl>
+                </div>
+
+                <!-- ===== Validation finance ===== -->
+                <div class="carte" th:if="${peutValiderFinance}">
+                    <h2 th:text="${demande.statut.libelle == 'a valider comptable'} ? 'Validation du chef comptable' : 'Validation de la direction financière'"></h2>
+                    <p class="doux" th:text="${demande.statut.libelle == 'a valider comptable'} ? 'Montant sous le seuil : validation par le chef comptable.' : 'Montant au-dessus du seuil : validation obligatoire par la direction financière.'"></p>
+                    <div th:replace="~{fragments/achat :: decision('/finance/achats/' + ${demande.id} + '/valider', 'Valider l’achat', '/achats/demandes/' + ${demande.id} + '/refuser')}"></div>
+                </div>
+
+                <!-- ===== Validation direction générale ===== -->
+                <div class="carte" th:if="${peutValiderDirection}">
+                    <h2>Décision de la direction générale</h2>
+                    <p class="doux">La direction générale tranche en dernier ressort. La validation émet le bon de commande.</p>
+                    <div th:replace="~{fragments/achat :: decision('/directeur/achats/' + ${demande.id} + '/valider', 'Valider et émettre le bon de commande', '/achats/demandes/' + ${demande.id} + '/refuser')}"></div>
+                </div>
+
+                <!-- ===== Refus seul (service achats) ===== -->
+                <div class="carte" th:if="${peutRefuser and not peutValiderSuperieur and not peutValiderFinance and not peutValiderDirection}">
+                    <h2>Refuser la demande</h2>
+                    <form th:action="@{/achats/demandes/{id}/refuser(id=${demande.id})}" method="post">
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="champ">
+                            <label for="motif-refus">Motif du refus</label>
+                            <textarea id="motif-refus" name="commentaire" rows="2" required></textarea>
+                        </div>
+                        <button type="submit" class="bouton danger">Refuser la demande</button>
+                    </form>
+                </div>
+            </div>
+
+            <div th:replace="~{fragments/layout :: historique(${historique})}"></div>
+        </div>
+    </main>
+</div>
+</body>
+</html>

@@ -53,6 +53,25 @@
             </div>
 
             <div class="carte">
+                <h2>Achats</h2>
+                <p class="doux">Exprimez un besoin d'achat (fournitures, matériel…) et suivez sa validation.</p>
+                <div class="actions">
+                    <a class="bouton" th:href="@{/espace/achats/nouvelle}">Nouvelle demande</a>
+                    <a class="bouton secondaire" th:href="@{/espace/achats}">Mes demandes</a>
+                </div>
+                <ul th:if="${utilisateur.aRole('ACHAT') or utilisateur.aRole('FINANCE') or utilisateur.aRole('DIRECTEUR') or utilisateur.aRole('MANAGER')}" style="margin-top:.8rem">
+                    <li th:if="${utilisateur.aRole('MANAGER')}"><a th:href="@{/manager/achats}">Demandes à valider</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsSuperieur']})}"></span></li>
+                    <li th:if="${utilisateur.aRole('ACHAT')}"><a th:href="@{/achat/demandes}">Stock à contrôler</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsStock']})}"></span></li>
+                    <li th:if="${utilisateur.aRole('ACHAT')}"><a th:href="@{/achat/demandes(statut='consultation fournisseurs')}">Consultations fournisseurs</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsConsultation']})}"></span></li>
+                    <li th:if="${utilisateur.aRole('ACHAT')}"><a th:href="@{/achats/commandes(filtre='a-recevoir')}">Commandes à recevoir</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsCommandes']})}"></span></li>
+                    <li th:if="${utilisateur.aRole('ACHAT')}"><a th:href="@{/achat/reclamations}">Réclamations ouvertes</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsReclamations']})}"></span></li>
+                    <li th:if="${utilisateur.aRole('FINANCE')}"><a th:href="@{/finance/achats}">Achats à valider (finance)</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsFinance']})}"></span></li>
+                    <li th:if="${utilisateur.aRole('FINANCE')}"><a th:href="@{/finance/achats/factures}">Factures à payer</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsFactures']})}"></span></li>
+                    <li th:if="${utilisateur.aRole('DIRECTEUR')}"><a th:href="@{/directeur/achats}">Achats à valider (direction)</a> <span th:replace="~{fragments/layout :: pastille(${badges['achatsDirection']})}"></span></li>
+                </ul>
+            </div>
+
+            <div class="carte">
                 <h2>Mon dossier</h2>
                 <dl class="fiche">
                     <dt>Matricule</dt><dd th:text="${employe.matricule}"></dd>
