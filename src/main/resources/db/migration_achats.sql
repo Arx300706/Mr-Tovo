@@ -417,3 +417,12 @@ SELECT f.id_facture, f.montant, COALESCE(f.date_paiement::date, CURRENT_DATE), '
 FROM facture f JOIN statut_facture s ON s.id_statut_facture = f.id_statut_facture
 WHERE s.libelle = 'payee' AND NOT EXISTS (SELECT 1 FROM paiement_facture p WHERE p.id_facture = f.id_facture);
 
+
+-- 8.11 Deux fournisseurs informatiques de plus (3 au total avec Info Plus) pour pouvoir acheter des ordinateurs
+INSERT INTO fournisseur (nom, email, telephone, adresse, mot_de_passe)
+SELECT v.nom, v.email, v.tel, v.adresse, '$2a$10$MXtT2ytIiLunRC7.cXWG4eb3XNCy/5WWlA8oLrq8zIHBRvEbFLL/i'
+FROM (VALUES
+    ('Tech Distribution', 'devis@techdistribution.example.mg', '+261 20 22 000 06', 'Antananarivo'),
+    ('Digital Solutions', 'commercial@digitalsolutions.example.mg', '+261 20 22 000 07', 'Antananarivo')
+) AS v (nom, email, tel, adresse)
+WHERE NOT EXISTS (SELECT 1 FROM fournisseur f WHERE f.nom = v.nom);

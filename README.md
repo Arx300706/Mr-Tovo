@@ -78,7 +78,7 @@ Employés (connexion avec le **matricule**, mot de passe `1234`) :
 
 **Fournisseurs** (connexion avec l'**e-mail** du fournisseur, mot de passe `1234`) : `commercial@gmm.example.mg`,
 `ventes@agrodistrib.example.mg`, `contact@papeterie-centrale.example.mg`, `devis@infoplus.example.mg`,
-`commande@mobilierpro.example.mg`. Le fournisseur arrive sur son espace (`/fournisseur`) et ne voit que ses propres données.
+`commande@mobilierpro.example.mg`, `devis@techdistribution.example.mg`, `commercial@digitalsolutions.example.mg`. Le fournisseur arrive sur son espace (`/fournisseur`) et ne voit que ses propres données.
 Le service achats peut donner un accès à un nouveau fournisseur (e-mail + mot de passe) depuis `/achat/fournisseurs`.
 
 Candidats : le compte (e-mail + mot de passe) est créé au moment de la candidature.
