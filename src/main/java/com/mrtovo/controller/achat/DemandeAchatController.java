@@ -115,8 +115,16 @@ public class DemandeAchatController {
         model.addAttribute("consultation", consultation);
         model.addAttribute("offres", consultationService.comparer(id));
         model.addAttribute("peutSaisirOffre", consultation && u.aRole(Roles.ACHAT));
+        var cotations = consultationService.cotations(id);
+        var idsConsultes = cotations.stream().map(c -> c.getFournisseur().getId()).collect(java.util.stream.Collectors.toSet());
+        var idsAvecOffre = consultationService.offres(id).stream().map(o -> o.getFournisseur().getId()).collect(java.util.stream.Collectors.toSet());
+        model.addAttribute("cotations", cotations);
+        model.addAttribute("idsAvecOffre", idsAvecOffre);
         if (consultation && u.aRole(Roles.ACHAT)) {
-            model.addAttribute("fournisseurs", fournisseurRepository.findByEstActifTrueOrderByNomAsc());
+            var actifs = fournisseurRepository.findByEstActifTrueOrderByNomAsc();
+            model.addAttribute("fournisseursACoter", actifs.stream().filter(f -> !idsConsultes.contains(f.getId())).toList());
+            model.addAttribute("fournisseursReponse", actifs.stream()
+                    .filter(f -> idsConsultes.contains(f.getId()) && !idsAvecOffre.contains(f.getId())).toList());
         }
         model.addAttribute("seuil", parametres.seuilValidation());
         model.addAttribute("nbMin", parametres.nbMinFournisseurs());
@@ -168,6 +176,16 @@ public class DemandeAchatController {
     public String controlerStock(@PathVariable Integer id, @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
         demandeService.controlerStock(id, u);
         redirect.addFlashAttribute("succes", "Stock contrôlé.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    @PostMapping("/achat/demandes/{id}/cotations")
+    public String envoyerCotations(@PathVariable Integer id, @RequestParam(required = false) List<Integer> idFournisseurs,
+                                   @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        var envoyees = consultationService.envoyerCotations(id, idFournisseurs, u);
+        long manuelles = envoyees.stream().filter(c -> !"ENVOYE".equals(c.getEmailStatut())).count();
+        redirect.addFlashAttribute("succes", "Demande de cotation enregistrée pour " + envoyees.size() + " fournisseur(s)"
+                + (manuelles > 0 ? " — " + manuelles + " à transmettre manuellement (e-mail non envoyé)." : "."));
         return "redirect:/achats/demandes/" + id;
     }
 

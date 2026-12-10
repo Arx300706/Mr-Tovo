@@ -15,8 +15,8 @@ Source : notes du workflow achat (matière première et hors matière première)
 [x] Si le produit est en stock : la demande est satisfaite depuis le stock, sans achat.
 [x] Si le produit n'est pas en stock : passer à la consultation fournisseurs.
 4. Gérer la consultation fournisseurs et la saisie des offres
-[x] Consulter au minimum 3 fournisseurs.
-[x] Saisir les offres (proforma) dans le système : prix, délai de livraison, délai de paiement.
+[x] Consulter au minimum 3 fournisseurs : le service achats les choisit et leur envoie la demande de cotation (e-mail, ou à transmettre à la main).
+[x] Saisir les offres (proforma) dans le système, ligne par ligne : prix, délai de livraison, délai de paiement. Le fournisseur répond par e-mail, papier ou autre (canal enregistré).
 [x] Le système propose le fournisseur le plus avantageux.
 5. Définir les règles de priorité et les écarts entre fournisseurs
 [x] Fixer les seuils d'écart : prix, délai de livraison, délai de paiement.

@@ -149,7 +149,7 @@ Workflow (voir [`TODO2.md`](TODO2.md)) : **demande d'achat → validation du sup
 |-------|-----|-------|
 | Exprimer un besoin d'achat | tout employé (le service achats saisit aussi les demandes reçues par e-mail) | `/espace/achats` |
 | Valider la demande | manager du département (la direction si le demandeur est lui-même le manager) | `/manager/achats` |
-| Contrôler le stock, saisir les offres (proforma), retenir un fournisseur | service achats (`ACH`) | `/achat/demandes` |
+| Contrôler le stock, **envoyer la demande de cotation** à au moins 3 fournisseurs, saisir leurs proformas, retenir un fournisseur | service achats (`ACH`) | `/achat/demandes` |
 | Valider l'achat | **chef comptable** jusqu'au seuil, **directeur financier** au-dessus | `/finance/achats` |
 | Trancher en dernier ressort, émettre le BC | direction générale | `/directeur/achats` |
 | Réceptionner (BR/BL), quarantaine, retours, facture, réclamations | service achats | `/achats/commandes` |
@@ -162,6 +162,11 @@ Règles importantes :
 - **Seuil** : 100 000 Ar par défaut, paramétrable ; « jusqu'au seuil » = chef comptable, strictement au-dessus = directeur financier.
 - **Stock** : ce qui est disponible est servi sans achat (et sorti du stock) ; si tout l'est, la demande est « satisfaite par le stock ».
   Un refus ultérieur remet les quantités servies en stock.
+- **Demande de cotation** : le service achats choisit **au moins 3 fournisseurs** (paramétrable) et leur envoie la demande
+  (articles et quantités à acheter, par e-mail si la messagerie est configurée, sinon à transmettre à la main). Chaque fournisseur
+  répond avec sa proforma, **par e-mail, sur papier ou autrement** ; le service achats la saisit **ligne par ligne** (prix unitaire,
+  délais de livraison et de paiement) en indiquant le canal de réponse. Une offre ne peut être saisie que pour un fournisseur
+  qui a reçu la demande de cotation.
 - **Meilleure offre** (`SelectionFournisseur`) : comparaison sur le **montant total**. Les critères sont examinés dans l'ordre de priorité
   (prix, livraison, paiement par défaut) ; deux offres dont l'écart est sous le seuil paramétré sont « à égalité » et on passe au critère
   suivant. À égalité complète : prix le plus bas, puis livraison la plus rapide, puis paiement le plus long.
@@ -211,8 +216,9 @@ Code : `entity/achat`, `repository/achat`, `service/achat`, `controller/achat`, 
 - **Stock** : contrôlé avant tout achat. Ce qui est disponible est servi sans achat et sorti du stock ; si tout l'est, la demande est
   « satisfaite par le stock », sinon on passe à la consultation. Un refus ultérieur remet les quantités servies en stock.
   Le stock ne peut jamais être négatif ; il y a deux stocks, **utilisable** et **quarantaine**.
-- **Consultation** : au moins **3 offres** (paramétrable), une par fournisseur et par demande, avec prix par ligne,
-  délai de livraison et délai de paiement. Le système propose la meilleure offre (comparaison sur le **montant total**, critères
+- **Consultation** : le service achats choisit au moins **3 fournisseurs** (paramétrable) et leur envoie la **demande de cotation** ;
+  chaque fournisseur répond avec sa proforma (e-mail, papier ou autre), saisie **ligne par ligne** : une offre par fournisseur
+  consulté et par demande, avec prix par ligne, délai de livraison et délai de paiement. Le système compare les offres saisies et propose la meilleure offre (comparaison sur le **montant total**, critères
   dans l'ordre de priorité, écarts sous les seuils = égalité, puis prix, livraison la plus rapide, paiement le plus long).
   Retenir une autre offre exige une **justification**.
 - **Validations** : jusqu'au **seuil (100 000 Ar, paramétrable)** → chef comptable ; strictement au-dessus → **directeur financier**

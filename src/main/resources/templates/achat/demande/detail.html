@@ -72,6 +72,42 @@
                     </div>
                 </div>
 
+                <!-- ===== Demande de cotation ===== -->
+                <div class="carte" th:if="${consultation or not #lists.isEmpty(cotations)}">
+                    <h2>Demande de cotation</h2>
+                    <p class="doux" th:if="${peutSaisirOffre}"
+                       th:text="'Choisissez au moins ' + ${nbMin} + ' fournisseurs et envoyez-leur la demande de cotation (articles et quantités à acheter). Chacun répond avec sa proforma, par e-mail, sur papier ou autrement ; vous la saisissez ensuite ligne par ligne.'"></p>
+
+                    <div class="tableau-conteneur" th:if="${not #lists.isEmpty(cotations)}">
+                        <table>
+                            <thead><tr><th>Fournisseur</th><th>Envoyée le</th><th>Envoi</th><th>Réponse</th></tr></thead>
+                            <tbody>
+                            <tr th:each="c : ${cotations}">
+                                <td th:text="${c.fournisseur.nom}"></td>
+                                <td th:text="${#temporals.format(c.dateEnvoi, 'dd/MM/yyyy HH:mm')}"></td>
+                                <td th:text="${c.libelleEmail}"></td>
+                                <td th:text="${idsAvecOffre.contains(c.fournisseur.id)} ? 'Proforma reçue et saisie' : 'En attente de la proforma'"></td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <form th:if="${peutSaisirOffre and not #lists.isEmpty(fournisseursACoter)}"
+                          th:action="@{/achat/demandes/{id}/cotations(id=${demande.id})}" method="post" style="margin-top:1rem">
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="champ">
+                            <label>Fournisseurs à consulter</label>
+                            <div class="choix">
+                                <label th:each="f : ${fournisseursACoter}">
+                                    <input type="checkbox" name="idFournisseurs" th:value="${f.id}">
+                                    <span th:text="${f.nom} + (${f.email} != null ? ' — ' + ${f.email} : ' — pas d’e-mail')"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <button type="submit" class="bouton">Envoyer la demande de cotation</button>
+                    </form>
+                </div>
+
                 <!-- ===== Consultation des fournisseurs ===== -->
                 <div class="carte" th:if="${consultation or not #lists.isEmpty(offres)}">
                     <h2>Consultation des fournisseurs</h2>
@@ -96,6 +132,7 @@
                                     <td th:if="${peutSaisirOffre}"><input type="radio" name="idOffre" th:value="${o.offre().id}"></td>
                                     <td>
                                         <strong th:text="${o.offre().fournisseur.nom}"></strong>
+                                        <div class="doux" th:text="'Réponse par ' + ${o.offre().libelleCanal}"></div>
                                         <div class="doux" th:if="${o.offre().referenceProforma}" th:text="'Proforma ' + ${o.offre().referenceProforma}"></div>
                                     </td>
                                     <td class="nombre"><span th:replace="~{fragments/layout :: montant(${o.offre().montantTotal})}"></span></td>
@@ -134,15 +171,25 @@
 
                 <!-- ===== Saisie d'une offre ===== -->
                 <div class="carte" th:if="${peutSaisirOffre}">
-                    <h2>Saisir une offre (proforma)</h2>
-                    <form th:action="@{/achat/demandes/{id}/offres(id=${demande.id})}" method="post">
+                    <h2>Saisir la proforma d'un fournisseur</h2>
+                    <p class="doux" th:if="${#lists.isEmpty(fournisseursReponse)}">
+                        Aucune proforma en attente : envoyez d'abord la demande de cotation à des fournisseurs, ou toutes les réponses sont déjà saisies.</p>
+                    <form th:unless="${#lists.isEmpty(fournisseursReponse)}" th:action="@{/achat/demandes/{id}/offres(id=${demande.id})}" method="post">
                         <input th:replace="~{fragments/layout :: csrf}">
                         <div class="ligne">
                             <div class="champ">
                                 <label for="idFournisseur">Fournisseur</label>
                                 <select id="idFournisseur" name="idFournisseur" required>
                                     <option value="">Choisir…</option>
-                                    <option th:each="f : ${fournisseurs}" th:value="${f.id}" th:text="${f.nom}"></option>
+                                    <option th:each="f : ${fournisseursReponse}" th:value="${f.id}" th:text="${f.nom}"></option>
+                                </select>
+                            </div>
+                            <div class="champ">
+                                <label for="canalReponse">Réponse reçue par</label>
+                                <select id="canalReponse" name="canalReponse">
+                                    <option value="EMAIL">E-mail</option>
+                                    <option value="PAPIER">Papier</option>
+                                    <option value="AUTRE">Autre (téléphone, en main propre…)</option>
                                 </select>
                             </div>
                             <div class="champ">

@@ -20,5 +20,8 @@ public class OffreForm {
 
     private String commentaire;
 
+    /** Canal par lequel la proforma est arrivée : EMAIL, PAPIER ou AUTRE. */
+    private String canalReponse = "AUTRE";
+
     private Map<Integer, BigDecimal> prix = new HashMap<>();
 }

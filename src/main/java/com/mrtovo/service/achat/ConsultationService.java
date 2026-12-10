@@ -6,6 +6,8 @@ import com.mrtovo.entity.achat.*;
 import com.mrtovo.entity.reference.StatutDemandeAchat;
 import com.mrtovo.exception.RegleMetierException;
 import com.mrtovo.exception.RessourceIntrouvableException;
+import com.mrtovo.repository.EmployeRepository;
+import com.mrtovo.repository.achat.DemandeCotationRepository;
 import com.mrtovo.repository.achat.FournisseurRepository;
 import com.mrtovo.repository.achat.OffreFournisseurRepository;
 import com.mrtovo.security.UtilisateurConnecte;
@@ -15,7 +17,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /** Consultation des fournisseurs : saisie des offres (proforma), comparaison et choix du fournisseur. */
 @Service
@@ -30,6 +34,9 @@ public class ConsultationService {
     private final DemandeAchatService demandeService;
     private final OffreFournisseurRepository offreRepository;
     private final FournisseurRepository fournisseurRepository;
+    private final DemandeCotationRepository cotationRepository;
+    private final EmployeRepository employeRepository;
+    private final EmailService emailService;
     private final ParametreAchatService parametres;
     private final TraceService traceService;
     private final AchatNotifier notifier;
@@ -37,6 +44,63 @@ public class ConsultationService {
     @Transactional(readOnly = true)
     public List<OffreFournisseur> offres(Integer idDemande) {
         return offreRepository.findByDemandeIdOrderByDateSaisieAscIdAsc(idDemande);
+    }
+
+    @Transactional(readOnly = true)
+    public List<DemandeCotation> cotations(Integer idDemande) {
+        return cotationRepository.findByDemandeIdOrderByDateEnvoiAscIdAsc(idDemande);
+    }
+
+    /**
+     * Le service achats choisit les fournisseurs à consulter (au moins 3 au total) et leur envoie la demande de
+     * cotation : les articles et quantités à acheter, par e-mail quand la messagerie est configurée.
+     */
+    public List<DemandeCotation> envoyerCotations(Integer idDemande, List<Integer> idsFournisseurs, UtilisateurConnecte u) {
+        DemandeAchat d = demandeService.trouver(idDemande);
+        verifierConsultation(d);
+        Set<Integer> ids = new LinkedHashSet<>(idsFournisseurs == null ? List.<Integer>of() : idsFournisseurs);
+        ids.removeIf(id -> id == null || cotationRepository.existsByDemandeIdAndFournisseurId(idDemande, id));
+        if (ids.isEmpty()) {
+            throw new RegleMetierException("Choisissez au moins un fournisseur qui n'a pas encore reçu la demande de cotation");
+        }
+        int dejaConsultes = cotationRepository.findByDemandeIdOrderByDateEnvoiAscIdAsc(idDemande).size();
+        int minimum = parametres.nbMinFournisseurs();
+        if (dejaConsultes + ids.size() < minimum) {
+            throw new RegleMetierException("Il faut consulter au moins " + minimum + " fournisseurs : "
+                    + dejaConsultes + " déjà consulté(s), " + ids.size() + " sélectionné(s)");
+        }
+        List<Fournisseur> fournisseurs = ids.stream().map(id -> fournisseurRepository.findById(id)
+                .filter(Fournisseur::isEstActif)
+                .orElseThrow(() -> new RegleMetierException("Fournisseur introuvable ou inactif"))).toList();
+        var expediteur = employeRepository.findById(u.getId()).orElse(null);
+        List<DemandeCotation> envoyees = new java.util.ArrayList<>();
+        for (Fournisseur f : fournisseurs) {
+            DemandeCotation c = new DemandeCotation();
+            c.setDemande(d);
+            c.setFournisseur(f);
+            c.setExpediteur(expediteur);
+            c.setEmailStatut(emailService.envoyer(f.getEmail(),
+                    "Demande de cotation " + d.getReference(), corpsCotation(d, f, u)));
+            cotationRepository.save(c);
+            envoyees.add(c);
+        }
+        traceService.tracer(HistoriqueStatut.DEMANDE_ACHAT, d.getId(), d.getStatut().getLibelle(), d.getStatut().getLibelle(), u,
+                "Demande de cotation envoyée à : " + String.join(", ", fournisseurs.stream().map(Fournisseur::getNom).toList()));
+        return envoyees;
+    }
+
+    private String corpsCotation(DemandeAchat d, Fournisseur f, UtilisateurConnecte u) {
+        StringBuilder sb = new StringBuilder("Bonjour,\n\nNous souhaitons recevoir votre proforma pour la demande d'achat ")
+                .append(d.getReference()).append(" (").append(d.getObjet()).append(") :\n\n");
+        for (DemandeAchatLigne l : d.getLignes()) {
+            if (l.getQuantiteAAcheter() > 0) {
+                sb.append(" - ").append(l.getArticle().getLibelle()).append(" : ").append(l.getQuantiteAAcheter())
+                        .append(' ').append(l.getArticle().getUnite()).append('\n');
+            }
+        }
+        sb.append("\nMerci d'indiquer, pour chaque ligne, le prix unitaire, ainsi que votre délai de livraison et votre délai de paiement.\n")
+                .append("\nCordialement,\n").append(u.getNomComplet()).append(" — Service achats, Mr Tovo\n");
+        return sb.toString();
     }
 
     /** Saisie d'une proforma : un prix unitaire pour chaque ligne à acheter, plus les deux délais. */
@@ -49,6 +113,10 @@ public class ConsultationService {
         Fournisseur fournisseur = fournisseurRepository.findById(f.getIdFournisseur())
                 .filter(Fournisseur::isEstActif)
                 .orElseThrow(() -> new RegleMetierException("Fournisseur introuvable ou inactif"));
+        if (!cotationRepository.existsByDemandeIdAndFournisseurId(idDemande, fournisseur.getId())) {
+            throw new RegleMetierException("Envoyez d'abord la demande de cotation à « " + fournisseur.getNom()
+                    + " » : une offre ne peut venir que d'un fournisseur consulté");
+        }
         if (offreRepository.existsByDemandeIdAndFournisseurId(idDemande, fournisseur.getId())) {
             throw new RegleMetierException("Une offre de « " + fournisseur.getNom() + " » est déjà saisie pour cette demande");
         }
@@ -67,6 +135,11 @@ public class ConsultationService {
         offre.setDelaiLivraison(f.getDelaiLivraison());
         offre.setDelaiPaiement(f.getDelaiPaiement());
         offre.setCommentaire(f.getCommentaire());
+        String canal = f.getCanalReponse() == null || f.getCanalReponse().isBlank() ? "AUTRE" : f.getCanalReponse();
+        if (!List.of("EMAIL", "PAPIER", "AUTRE").contains(canal)) {
+            throw new RegleMetierException("Canal de réponse invalide");
+        }
+        offre.setCanalReponse(canal);
         BigDecimal total = BigDecimal.ZERO;
         for (DemandeAchatLigne l : d.getLignes()) {
             if (l.getQuantiteAAcheter() <= 0) {
@@ -86,7 +159,7 @@ public class ConsultationService {
         offre.setMontantTotal(total);
         offreRepository.save(offre);
         traceService.tracer(HistoriqueStatut.DEMANDE_ACHAT, d.getId(), d.getStatut().getLibelle(), d.getStatut().getLibelle(), u,
-                "Offre saisie : " + fournisseur.getNom() + " — " + total.toPlainString() + " Ar, livraison " + offre.getDelaiLivraison()
+                "Offre saisie (réponse par " + offre.getLibelleCanal().toLowerCase() + ") : " + fournisseur.getNom() + " — " + total.toPlainString() + " Ar, livraison " + offre.getDelaiLivraison()
                         + " j, paiement " + offre.getDelaiPaiement() + " j");
         return offre;
     }

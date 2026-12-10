@@ -43,9 +43,20 @@ public class OffreFournisseur {
     @Column(columnDefinition = "text")
     private String commentaire;
 
+    /** Comment le fournisseur a répondu : EMAIL, PAPIER ou AUTRE. */
+    private String canalReponse = "AUTRE";
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime dateSaisie;
+
+    public String getLibelleCanal() {
+        return switch (canalReponse == null ? "AUTRE" : canalReponse) {
+            case "EMAIL" -> "E-mail";
+            case "PAPIER" -> "Papier";
+            default -> "Autre";
+        };
+    }
 
     @OneToMany(mappedBy = "offre", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("id")

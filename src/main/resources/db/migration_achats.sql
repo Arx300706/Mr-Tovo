@@ -137,7 +137,24 @@ CREATE TABLE IF NOT EXISTS offre_fournisseur (
     delai_paiement       INT NOT NULL CHECK (delai_paiement >= 0),          -- jours
     montant_total        NUMERIC(15, 2) NOT NULL,
     commentaire          TEXT,
+    canal_reponse        VARCHAR(10) NOT NULL DEFAULT 'AUTRE' CHECK (canal_reponse IN ('EMAIL', 'PAPIER', 'AUTRE')),
     date_saisie          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (id_demande_achat, id_fournisseur)
+);
+
+-- Base déjà migrée avant l'ajout du canal de réponse : on ajoute la colonne
+ALTER TABLE offre_fournisseur
+    ADD COLUMN IF NOT EXISTS canal_reponse VARCHAR(10) NOT NULL DEFAULT 'AUTRE' CHECK (canal_reponse IN ('EMAIL', 'PAPIER', 'AUTRE'));
+
+-- Demande de cotation : le service achats choisit au moins 3 fournisseurs et leur envoie la demande ;
+-- une offre (proforma) ne peut être saisie que pour un fournisseur consulté.
+CREATE TABLE IF NOT EXISTS demande_cotation (
+    id_demande_cotation SERIAL PRIMARY KEY,
+    id_demande_achat    INT NOT NULL REFERENCES demande_achat (id_demande_achat) ON DELETE CASCADE,
+    id_fournisseur      INT NOT NULL REFERENCES fournisseur (id_fournisseur),
+    id_expediteur       INT REFERENCES employe_compte (id_employe),
+    email_statut        VARCHAR(20),                             -- ENVOYE, NON_CONFIGURE, ECHEC, SANS_ADRESSE
+    date_envoi          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (id_demande_achat, id_fournisseur)
 );
 
