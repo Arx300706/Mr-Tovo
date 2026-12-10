@@ -10,6 +10,7 @@ import com.mrtovo.exception.RegleMetierException;
 import com.mrtovo.exception.RessourceIntrouvableException;
 import com.mrtovo.repository.EmployeRepository;
 import com.mrtovo.repository.achat.BonCommandeLigneRepository;
+import com.mrtovo.repository.achat.ReclamationMessageRepository;
 import com.mrtovo.repository.achat.ReclamationRepository;
 import com.mrtovo.security.UtilisateurConnecte;
 import com.mrtovo.service.ReferenceService;
@@ -23,7 +24,7 @@ import java.util.List;
 
 /**
  * Réclamations fournisseur, déclenchées depuis une ligne de commande : mauvaise qualité (qui déclenche un bon
- * de retour), retard de livraison ou anomalie. Chaque réclamation est envoyée par e-mail au fournisseur et,
+ * de retour), retard de livraison ou anomalie. Chaque réclamation est transmise dans l'espace du fournisseur (e-mail facultatif) et,
  * si le paramètre est actif, bloque le paiement tant qu'elle est ouverte.
  */
 @Service
@@ -41,11 +42,19 @@ public class ReclamationService {
     private final ReferenceService references;
     private final TraceService traceService;
     private final AchatNotifier notifier;
+    private final ReclamationMessageRepository messageRepository;
+    private final com.mrtovo.service.NotificationService notificationService;
+
+    /** Filtre « non résolues » de la liste. */
+    public static final String ACTIVES = "actives";
 
     @Transactional(readOnly = true)
     public List<Reclamation> lister(String statut) {
-        return statut == null || statut.isBlank()
-                ? reclamationRepository.findAllByOrderByDateCreationDesc()
+        if (statut == null || statut.isBlank()) {
+            return reclamationRepository.findAllByOrderByDateCreationDesc();
+        }
+        return ACTIVES.equals(statut)
+                ? reclamationRepository.findByStatutLibelleNotOrderByDateCreationDesc(StatutReclamation.RESOLUE)
                 : reclamationRepository.findByStatutLibelleOrderByDateCreationDesc(statut);
     }
 
@@ -98,8 +107,16 @@ public class ReclamationService {
             receptionService.recalculerStatut(bc, u, "Retour de " + aRetourner + " × " + ligne.getArticle().getLibelle() + " (réclamation)");
         }
 
-        r.setEmailStatut(emailService.envoyer(bc.getFournisseur().getEmail(),
-                "Réclamation — bon de commande " + bc.getNumero(), corpsEmail(r, bc, ligne, aRetourner)));
+        // Transmission interne : la réclamation apparaît dans l'espace du fournisseur, qui est notifié.
+        notificationService.notifierFournisseur(bc.getFournisseur(), "Nouvelle réclamation " + r.getReference() + " sur le bon de commande "
+                + bc.getNumero() + " : " + r.getLibelleCause() + " (" + ligne.getArticle().getLibelle() + ").", "/fournisseur#reclamations");
+        // E-mail purement facultatif : son échec ou son absence de configuration ne bloque jamais la transmission interne.
+        try {
+            r.setEmailStatut(emailService.envoyer(bc.getFournisseur().getEmail(),
+                    "Réclamation " + r.getReference() + " — bon de commande " + bc.getNumero(), corpsEmail(r, bc, ligne, aRetourner)));
+        } catch (RuntimeException e) {
+            r.setEmailStatut(EmailService.ECHEC);
+        }
         traceService.tracer(HistoriqueStatut.RECLAMATION, r.getId(), null, StatutReclamation.OUVERTE, u,
                 r.getLibelleCause() + " sur " + ligne.getArticle().getLibelle() + " (" + bc.getNumero() + ")");
         factureService.recontrolerSiExiste(bc, u);
@@ -108,23 +125,61 @@ public class ReclamationService {
         return r;
     }
 
+    /** Le service achats prend en charge la solution proposée : la réclamation passe « en cours de résolution ». */
+    public void demarrerResolution(Integer id, String commentaire, UtilisateurConnecte u) {
+        Reclamation r = trouver(id);
+        if (r.estResolue()) {
+            throw new RegleMetierException("Cette réclamation est déjà résolue");
+        }
+        if (r.estEnCours()) {
+            throw new RegleMetierException("La résolution est déjà en cours");
+        }
+        if (commentaire == null || commentaire.isBlank()) {
+            throw new RegleMetierException("Indiquez la solution retenue (ex. remplacement attendu le …)");
+        }
+        String ancien = r.getStatut().getLibelle();
+        r.setStatut(references.parLibelle(StatutReclamation.class, StatutReclamation.EN_COURS));
+        ajouterMessage(r, commentaire.trim(), u);
+        traceService.tracer(HistoriqueStatut.RECLAMATION, r.getId(), ancien, StatutReclamation.EN_COURS, u, commentaire.trim());
+        BonCommande bc = r.getLigneCommande().getBonCommande();
+        notificationService.notifierFournisseur(bc.getFournisseur(), "Réclamation " + r.getReference() + " : le service achats a pris en compte la solution (« "
+                + commentaire.trim() + " »).", "/fournisseur#reclamations");
+    }
+
     public void resoudre(Integer id, String resolution, UtilisateurConnecte u) {
-        Reclamation r = reclamationRepository.findById(id)
-                .orElseThrow(() -> new RessourceIntrouvableException("Réclamation introuvable"));
-        if (!r.estOuverte()) {
+        Reclamation r = trouver(id);
+        if (r.estResolue()) {
             throw new RegleMetierException("Cette réclamation est déjà résolue");
         }
         if (resolution == null || resolution.isBlank()) {
             throw new RegleMetierException("Indiquez comment la réclamation a été résolue");
         }
+        String ancien = r.getStatut().getLibelle();
         r.setStatut(references.parLibelle(StatutReclamation.class, StatutReclamation.RESOLUE));
         r.setResolution(resolution.trim());
         r.setDateResolution(LocalDateTime.now());
-        traceService.tracer(HistoriqueStatut.RECLAMATION, r.getId(), StatutReclamation.OUVERTE, StatutReclamation.RESOLUE, u, resolution.trim());
+        ajouterMessage(r, "Réclamation résolue : " + resolution.trim(), u);
+        traceService.tracer(HistoriqueStatut.RECLAMATION, r.getId(), ancien, StatutReclamation.RESOLUE, u, resolution.trim());
         BonCommande bc = r.getLigneCommande().getBonCommande();
+        notificationService.notifierFournisseur(bc.getFournisseur(), "Réclamation " + r.getReference() + " résolue : " + resolution.trim(), "/fournisseur#reclamations");
         factureService.recontrolerSiExiste(bc, u);
         notifier.serviceAchats(u, "Réclamation résolue sur " + bc.getNumero() + " : le paiement n'est plus bloqué.",
                 "/achats/commandes/" + bc.getId());
+    }
+
+    private Reclamation trouver(Integer id) {
+        return reclamationRepository.findById(id)
+                .orElseThrow(() -> new RessourceIntrouvableException("Réclamation introuvable"));
+    }
+
+    private void ajouterMessage(Reclamation r, String texte, UtilisateurConnecte u) {
+        ReclamationMessage m = new ReclamationMessage();
+        m.setReclamation(r);
+        m.setAuteurType(ReclamationMessage.ACHAT);
+        m.setAuteurNom(u.getNomComplet());
+        m.setMessage(texte);
+        messageRepository.save(m);
+        r.getMessages().add(m);
     }
 
     private String corpsEmail(Reclamation r, BonCommande bc, BonCommandeLigne ligne, int retour) {

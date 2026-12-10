@@ -68,31 +68,44 @@
         <div class="carte" id="reclamations">
             <h2>Réclamations</h2>
             <p class="doux" th:if="${#lists.isEmpty(reclamations)}">Aucune réclamation.</p>
-            <div th:each="r : ${reclamations}" style="margin-bottom:1.2rem">
-                <strong th:text="${r.libelleCause} + ' — ' + ${r.ligneCommande.article.libelle} + ' (' + ${r.ligneCommande.bonCommande.numero} + ')'"></strong>
+            <div th:each="r : ${reclamations}" style="margin-bottom:1.6rem">
+                <strong th:text="${r.reference} + ' — ' + ${r.libelleCause}"></strong>
                 <span th:replace="~{fragments/layout :: statut(${r.statut.libelle})}"></span>
-                <div class="texte-long" th:text="${r.description}"></div>
-                <div class="doux" th:if="${r.quantiteConcernee != null}" th:text="'Quantité concernée : ' + ${r.quantiteConcernee}"></div>
-                <div th:if="${r.estRepondue()}" class="texte-long">
-                    <strong th:text="'Votre réponse : ' + ${r.libelleSolution}"></strong> — <span th:text="${r.reponseFournisseur}"></span>
+                <table style="margin:.4rem 0">
+                    <tr><th>Bon de commande</th><td><a th:href="@{/fournisseur/commandes/{id}(id=${r.ligneCommande.bonCommande.id})}" th:text="${r.ligneCommande.bonCommande.numero}"></a></td></tr>
+                    <tr><th>Article concerné</th><td th:text="${r.ligneCommande.article.designation}"></td></tr>
+                    <tr><th>Date</th><td th:text="${#temporals.format(r.dateCreation, 'dd/MM/yyyy HH:mm')}"></td></tr>
+                    <tr th:if="${r.retourneDesProduits()}"><th>Quantité retournée</th><td th:text="${r.quantiteConcernee}"></td></tr>
+                    <tr><th>Quantité restant à livrer</th><td th:text="${r.quantiteRestanteALivrer}"></td></tr>
+                </table>
+                <div class="texte-long"><strong>Problème : </strong><span th:text="${r.description}"></span></div>
+                <div th:if="${not #lists.isEmpty(r.messages)}" style="margin:.5rem 0 .5rem 1rem">
+                    <div th:each="m : ${r.messages}" class="texte-long">
+                        <span class="doux" th:text="${#temporals.format(m.dateMessage, 'dd/MM/yyyy HH:mm')} + ' — ' + ${m.auteurNom} + (${m.estFournisseur()} ? ' (vous)' : ' (service achats)') + ' :'"></span>
+                        <strong th:if="${m.solution != null}" th:text="${m.libelleSolution} + ' —'"></strong>
+                        <span th:text="${m.message}"></span>
+                    </div>
                 </div>
-                <form th:if="${r.estOuverte() and !r.estRepondue()}" method="post" th:action="@{/fournisseur/reclamations/{id}/repondre(id=${r.id})}" style="margin-top:.5rem">
+                <div th:if="${r.resolution}" class="doux" th:text="'Réclamation résolue : ' + ${r.resolution}"></div>
+                <form th:if="${r.estOuverte()}" method="post" th:action="@{/fournisseur/reclamations/{id}/repondre(id=${r.id})}" style="margin-top:.5rem">
                     <input th:replace="~{fragments/layout :: csrf}">
                     <div class="ligne">
                         <div class="champ">
-                            <label>Votre réponse</label>
+                            <label th:text="${r.estRepondue()} ? 'Compléter ma réponse' : 'Votre réponse'"></label>
                             <select name="solution" required>
                                 <option value="">Choisir…</option>
-                                <option value="REMPLACEMENT">Remplacement accepté</option>
+                                <option value="REMPLACEMENT">Remplacement des produits</option>
+                                <option value="LIVRAISON">Livraison des quantités manquantes</option>
                                 <option value="AVOIR">Avoir accepté</option>
                                 <option value="REPARATION">Réparation proposée</option>
                                 <option value="REFUS">Réclamation refusée (justification obligatoire)</option>
-                                <option value="AUTRE">Autre solution à négocier</option>
+                                <option value="AUTRE">Autre proposition justifiée</option>
                             </select>
                         </div>
                     </div>
-                    <div class="champ"><textarea name="reponse" rows="2" placeholder="Explication, délai de remplacement, montant de l'avoir…" required></textarea></div>
+                    <div class="champ"><textarea name="reponse" rows="2" placeholder="Explication, délai de remplacement ou de livraison, montant de l'avoir…" required></textarea></div>
                     <button type="submit" class="bouton petit">Envoyer ma réponse</button>
+                    <span class="doux">Votre réponse ne clôture pas la réclamation : le service achats vérifie la solution avant de la résoudre.</span>
                 </form>
             </div>
         </div>

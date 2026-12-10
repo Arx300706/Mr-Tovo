@@ -62,7 +62,7 @@ public class BadgeService {
             b.put("achatsConsultation", demandeAchatRepository.countByStatutLibelle(StatutDemandeAchat.CONSULTATION));
             b.put("achatsCommandes", bonCommandeRepository.countByStatutLibelleIn(
                     List.of(StatutBonCommande.EMIS, StatutBonCommande.PARTIELLEMENT_RECU)));
-            b.put("achatsReclamations", reclamationRepository.countByStatutLibelle(StatutReclamation.OUVERTE));
+            b.put("achatsReclamations", reclamationRepository.countByStatutLibelleNot(StatutReclamation.RESOLUE));
         }
         if (u.aRole(Roles.FINANCE)) {
             b.put("achatsFinance", (long) demandeAchatService.aValiderFinance(u).size());

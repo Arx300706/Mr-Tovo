@@ -11,6 +11,8 @@ import lombok.Setter;
 public class StatutReclamation {
 
     public static final String OUVERTE = "ouverte";
+    public static final String REPONSE_RECUE = "reponse fournisseur recue";
+    public static final String EN_COURS = "en cours de resolution";
     public static final String RESOLUE = "resolue";
 
     @Id

@@ -205,7 +205,7 @@ public class FactureService {
             controles.add(new Controle("La facture correspond à ce qui a été commandé et reçu", false, "pas de facture à comparer"));
         }
         if (parametres.blocagePaiementReclamation()) {
-            boolean ouverte = reclamationRepository.existsByLigneCommandeBonCommandeIdAndStatutLibelle(bc.getId(), StatutReclamation.OUVERTE);
+            boolean ouverte = reclamationRepository.existsByLigneCommandeBonCommandeIdAndStatutLibelleNot(bc.getId(), StatutReclamation.RESOLUE);
             controles.add(new Controle("Aucune réclamation ouverte", !ouverte,
                     ouverte ? "le paiement est bloqué tant que la réclamation n'est pas résolue" : "aucune réclamation en cours"));
         } else {

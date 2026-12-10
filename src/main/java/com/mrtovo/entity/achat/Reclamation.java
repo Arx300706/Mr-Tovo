@@ -74,25 +74,59 @@ public class Reclamation {
 
     private LocalDateTime dateReponse;
 
+    /** Échanges avec le fournisseur, du plus ancien au plus récent. */
+    @OneToMany(mappedBy = "reclamation")
+    @OrderBy("dateMessage ASC, id ASC")
+    private java.util.List<ReclamationMessage> messages = new java.util.ArrayList<>();
+
     public boolean estRepondue() {
         return reponseFournisseur != null;
     }
 
+    /** Référence lisible, ex. REC-2026-0012. */
+    public String getReference() {
+        int annee = dateCreation != null ? dateCreation.getYear() : java.time.Year.now().getValue();
+        return String.format("REC-%d-%04d", annee, id == null ? 0 : id);
+    }
+
+    /** Produits encore à livrer sur la ligne concernée. */
+    public int getQuantiteRestanteALivrer() {
+        return ligneCommande.reliquat();
+    }
+
+    public boolean retourneDesProduits() {
+        return CAUSES_AVEC_RETOUR.contains(cause) && quantiteConcernee != null;
+    }
+
     public String getLibelleSolution() {
-        if (solutionFournisseur == null) {
+        return libelleSolution(solutionFournisseur);
+    }
+
+    public static String libelleSolution(String solution) {
+        if (solution == null) {
             return "—";
         }
-        return switch (solutionFournisseur) {
+        return switch (solution) {
             case "REMPLACEMENT" -> "Remplacement accepté";
             case "AVOIR" -> "Avoir accepté";
             case "REPARATION" -> "Réparation proposée";
             case "REFUS" -> "Réclamation refusée";
+            case "LIVRAISON" -> "Livraison des quantités manquantes";
             default -> "Autre solution à négocier";
         };
     }
 
+    /** Vrai tant que la réclamation n'est pas résolue (elle bloque alors le paiement, selon le paramètre). */
     public boolean estOuverte() {
-        return statut != null && StatutReclamation.OUVERTE.equals(statut.getLibelle());
+        return statut != null && !StatutReclamation.RESOLUE.equals(statut.getLibelle());
+    }
+
+    public boolean estResolue() {
+        return !estOuverte();
+    }
+
+    public boolean estEnCours() {
+        return statut != null && StatutReclamation.EN_COURS.equals(statut.getLibelle());
     }
 
     public String getLibelleCause() {
@@ -115,9 +149,7 @@ public class Reclamation {
         }
         return switch (emailStatut) {
             case "ENVOYE" -> "E-mail envoyé au fournisseur";
-            case "NON_CONFIGURE" -> "E-mail non envoyé (serveur de messagerie non configuré)";
-            case "SANS_ADRESSE" -> "E-mail non envoyé (fournisseur sans adresse e-mail)";
-            default -> "Échec de l'envoi de l'e-mail";
+            default -> "Aucun e-mail envoyé (facultatif : la réclamation est transmise dans l'espace fournisseur)";
         };
     }
 }

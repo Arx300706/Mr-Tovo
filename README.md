@@ -209,8 +209,21 @@ Règles importantes :
   substitution ou douteux → quarantaine (à libérer ou à renvoyer) ; livraison partielle → reliquat.
 - **Paiement** : seulement si la marchandise est arrivée, la facture existe, son montant égale ce qui a été commandé **et reçu**, et
   aucune réclamation n'est ouverte (blocage désactivable dans les paramètres).
-- **Réclamation par e-mail** : renseignez `spring.mail.host` (et les identifiants) dans `application.properties`. Sans cela, la
-  réclamation est enregistrée avec le statut « e-mail non envoyé ».
+- **Réclamations** : « Envoyer la réclamation au fournisseur » enregistre la réclamation (référence `REC-AAAA-NNNN`), la transmet dans la
+  section *Réclamations* de l'espace du fournisseur concerné et le notifie, sans aucun e-mail. Le fournisseur y voit bon de commande, article,
+  cause, description, quantité retournée, quantité restant à livrer, date et statut, et répond (remplacement, livraison des quantités manquantes,
+  avoir, réparation, refus justifié ou autre proposition) ; le service Achat est notifié et chaque échange (date, auteur) est conservé.
+  Statuts : `ouverte` → `reponse fournisseur recue` → `en cours de resolution` → `resolue`. Une réponse ne clôture jamais : seul le service
+  Achat marque la réclamation résolue après vérification. Tant qu'elle n'est pas résolue, le paiement reste bloqué (paramètre financier).
+  « Quantité à renvoyer » n'est active que pour détérioration, mauvaise qualité et défaut de fonctionnement (sortie de stock + bon de retour).
+- **E-mail (facultatif)** : si un serveur SMTP est configuré, un e-mail est aussi envoyé ; sinon rien n'est bloqué ni affiché comme erreur.
+  Exemple Gmail (mot de passe d'application), à exécuter avant `mvn spring-boot:run` :
+  ```bash
+  export SPRING_MAIL_HOST=smtp.gmail.com SPRING_MAIL_PORT=587
+  export SPRING_MAIL_USERNAME=vous@gmail.com SPRING_MAIL_PASSWORD=mot-de-passe-application
+  export SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH=true SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=true
+  export MAIL_EXPEDITEUR=vous@gmail.com
+  ```
 - Tout est tracé dans `historique_statut` (`DEMANDE_ACHAT`, `BON_COMMANDE`, `FACTURE`, `RECLAMATION`), notifié et signalé par des pastilles.
 
 Code : `entity/achat`, `repository/achat`, `service/achat`, `controller/achat`, `dto/achat`, `templates/achat`.

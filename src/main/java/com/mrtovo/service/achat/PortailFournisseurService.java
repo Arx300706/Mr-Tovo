@@ -11,6 +11,7 @@ import com.mrtovo.exception.RessourceIntrouvableException;
 import com.mrtovo.repository.achat.BonCommandeRepository;
 import com.mrtovo.repository.achat.DemandeCotationRepository;
 import com.mrtovo.repository.achat.OffreFournisseurRepository;
+import com.mrtovo.repository.achat.ReclamationMessageRepository;
 import com.mrtovo.repository.achat.ReclamationRepository;
 import com.mrtovo.security.UtilisateurConnecte;
 import com.mrtovo.service.TraceService;
@@ -39,6 +40,8 @@ public class PortailFournisseurService {
     private final CommandeService commandeService;
     private final TraceService traceService;
     private final AchatNotifier notifier;
+    private final ReclamationMessageRepository messageRepository;
+    private final com.mrtovo.service.ReferenceService references;
 
     // ------------------------------------------------------------------ consultations et offres
 
@@ -156,25 +159,33 @@ public class PortailFournisseurService {
         Reclamation r = reclamationRepository.findById(idReclamation)
                 .filter(x -> x.getLigneCommande().getBonCommande().getFournisseur().getId().equals(idFournisseur))
                 .orElseThrow(() -> new RessourceIntrouvableException("Réclamation introuvable"));
-        if (!r.estOuverte()) {
-            throw new RegleMetierException("Cette réclamation est déjà clôturée");
+        if (r.estResolue()) {
+            throw new RegleMetierException("Cette réclamation est déjà résolue");
         }
-        if (r.estRepondue()) {
-            throw new RegleMetierException("Vous avez déjà répondu à cette réclamation");
-        }
-        if (!List.of("REMPLACEMENT", "AVOIR", "REPARATION", "REFUS", "AUTRE").contains(solution)) {
+        if (!List.of("REMPLACEMENT", "LIVRAISON", "AVOIR", "REPARATION", "REFUS", "AUTRE").contains(solution)) {
             throw new RegleMetierException("Choisissez votre réponse");
         }
         if (texte == null || texte.isBlank()) {
-            throw new RegleMetierException("Expliquez votre réponse (justification obligatoire en cas de refus)");
+            throw new RegleMetierException("Expliquez votre réponse (justification obligatoire en cas de refus ou d'autre proposition)");
         }
+        String ancien = r.getStatut().getLibelle();
         r.setSolutionFournisseur(solution);
         r.setReponseFournisseur(texte.trim());
         r.setDateReponse(LocalDateTime.now());
+        // Une réponse n'est jamais une clôture : seule l'entreprise marque la réclamation comme résolue.
+        r.setStatut(references.parLibelle(StatutReclamation.class, StatutReclamation.REPONSE_RECUE));
+        ReclamationMessage m = new ReclamationMessage();
+        m.setReclamation(r);
+        m.setAuteurType(ReclamationMessage.FOURNISSEUR);
+        m.setAuteurNom(r.getLigneCommande().getBonCommande().getFournisseur().getNom());
+        m.setSolution(solution);
+        m.setMessage(texte.trim());
+        messageRepository.save(m);
+        r.getMessages().add(m);
         BonCommande bc = r.getLigneCommande().getBonCommande();
-        traceService.tracer(HistoriqueStatut.RECLAMATION, r.getId(), StatutReclamation.OUVERTE, StatutReclamation.OUVERTE, u,
+        traceService.tracer(HistoriqueStatut.RECLAMATION, r.getId(), ancien, StatutReclamation.REPONSE_RECUE, u,
                 "Réponse du fournisseur : " + r.getLibelleSolution() + " — " + texte.trim());
-        notifier.serviceAchats(null, bc.getFournisseur().getNom() + " a répondu à la réclamation sur " + bc.getNumero()
+        notifier.serviceAchats(null, bc.getFournisseur().getNom() + " a répondu à la réclamation " + r.getReference() + " sur " + bc.getNumero()
                 + " : " + r.getLibelleSolution() + ".", "/achats/commandes/" + bc.getId());
     }
 

@@ -14,6 +14,7 @@
         </div>
 
         <div class="filtres">
+            <a th:href="@{/achat/reclamations(statut='actives')}" th:classappend="${statut == 'actives'} ? 'actif'">non résolues</a>
             <a th:each="s : ${statuts}" th:href="@{/achat/reclamations(statut=${s.libelle})}" th:text="${s.libelle}"
                th:classappend="${statut == s.libelle} ? 'actif'"></a>
             <a th:href="@{/achat/reclamations(statut='')}" th:classappend="${statut == ''} ? 'actif'">toutes</a>
@@ -21,18 +22,20 @@
 
         <div class="carte tableau-conteneur">
             <table>
-                <thead><tr><th>Date</th><th>Bon de commande</th><th>Article</th><th>Cause</th><th>Description</th><th>E-mail</th><th>Statut</th><th></th></tr></thead>
+                <thead><tr><th>Référence</th><th>Date</th><th>Bon de commande</th><th>Article</th><th>Cause</th><th>Description</th><th>Réponse du fournisseur</th><th>Statut</th><th></th></tr></thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(reclamations)}"><td colspan="8" class="vide">Aucune réclamation.</td></tr>
+                <tr th:if="${#lists.isEmpty(reclamations)}"><td colspan="9" class="vide">Aucune réclamation.</td></tr>
                 <tr th:each="r : ${reclamations}">
+                    <td th:text="${r.reference}"></td>
                     <td th:text="${#temporals.format(r.dateCreation, 'dd/MM/yyyy')}"></td>
                     <td><a th:href="@{/achats/commandes/{id}(id=${r.ligneCommande.bonCommande.id})}" th:text="${r.ligneCommande.bonCommande.numero}"></a></td>
                     <td th:text="${r.ligneCommande.article.libelle}"></td>
                     <td th:text="${r.libelleCause}"></td>
                     <td class="texte-long" th:text="${r.description}"></td>
-                    <td th:text="${r.libelleEmail}"></td>
+                    <td class="texte-long" th:text="${r.estRepondue()} ? ${r.libelleSolution} + ' — ' + ${r.reponseFournisseur} : '—'"></td>
                     <td><span th:replace="~{fragments/layout :: statut(${r.statut.libelle})}"></span></td>
                     <td>
+                        <a th:href="@{/achats/commandes/{id}(id=${r.ligneCommande.bonCommande.id})}" class="bouton petit secondaire" th:if="${r.estOuverte()}">Détail et suivi</a>
                         <form th:if="${r.estOuverte()}" method="post" th:action="@{/achat/reclamations/{id}/resoudre(id=${r.id})}">
                             <input th:replace="~{fragments/layout :: csrf}">
                             <input type="text" name="resolution" placeholder="Résolution" required>

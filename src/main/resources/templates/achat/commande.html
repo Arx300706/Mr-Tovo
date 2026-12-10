@@ -76,7 +76,8 @@
                                 <div class="ligne">
                                     <div class="champ">
                                         <label>Cause</label>
-                                        <select name="cause" required>
+                                        <select name="cause" required
+                                                onchange="var q=this.form.quantiteConcernee,r=['DETERIORATION','MAUVAISE_QUALITE','DEFAUT_FONCTIONNEMENT'].indexOf(this.value)>=0;q.disabled=!r;q.required=r;if(!r)q.value='';">
                                             <option value="">Choisir…</option>
                                             <option value="DETERIORATION">Détérioration (bon de retour)</option>
                                             <option value="MAUVAISE_QUALITE">Mauvaise qualité (bon de retour)</option>
@@ -90,14 +91,15 @@
                                     </div>
                                     <div class="champ">
                                         <label>Quantité à renvoyer <span class="facultatif">(détérioration, mauvaise qualité, défaut : max <span th:text="${l.quantiteRecue}"></span>)</span></label>
-                                        <input type="number" name="quantiteConcernee" min="1" th:max="${l.quantiteRecue}">
+                                        <input type="number" name="quantiteConcernee" min="1" th:max="${l.quantiteRecue}" disabled
+                                               placeholder="Sans objet pour cette cause">
                                     </div>
                                 </div>
                                 <div class="champ">
                                     <label>Description du problème</label>
                                     <textarea name="description" rows="2" required></textarea>
                                 </div>
-                                <button type="submit" class="bouton petit danger">Envoyer la réclamation au fournisseur (e-mail)</button>
+                                <button type="submit" class="bouton petit danger">Envoyer la réclamation au fournisseur</button>
                             </form>
                         </details>
                     </div>
@@ -147,21 +149,34 @@
                 <!-- ===== Réclamations ===== -->
                 <div class="carte" th:if="${not #lists.isEmpty(reclamations)}">
                     <h2>Réclamations</h2>
-                    <div th:each="r : ${reclamations}" style="margin-bottom:1rem">
-                        <strong th:text="${r.libelleCause} + ' — ' + ${r.ligneCommande.article.libelle}"></strong>
+                    <div th:each="r : ${reclamations}" style="margin-bottom:1.2rem">
+                        <strong th:text="${r.reference} + ' — ' + ${r.libelleCause} + ' — ' + ${r.ligneCommande.article.libelle}"></strong>
                         <span th:replace="~{fragments/layout :: statut(${r.statut.libelle})}"></span>
                         <div class="texte-long" th:text="${r.description}"></div>
-                        <div class="doux" th:text="${r.libelleEmail} + ' — par ' + ${r.auteur.nomComplet} + ' le ' + ${#temporals.format(r.dateCreation, 'dd/MM/yyyy HH:mm')}"></div>
-                        <div th:if="${r.estRepondue()}" class="texte-long">
-                            <strong th:text="'Réponse du fournisseur : ' + ${r.libelleSolution}"></strong> —
-                            <span th:text="${r.reponseFournisseur}"></span>
+                        <div class="doux" th:text="'Transmise au fournisseur par ' + ${r.auteur.nomComplet} + ' le ' + ${#temporals.format(r.dateCreation, 'dd/MM/yyyy HH:mm')}
+                            + (${r.retourneDesProduits()} ? ' — ' + ${r.quantiteConcernee} + ' retournée(s)' : '')
+                            + ' — reste à livrer : ' + ${r.quantiteRestanteALivrer}
+                            + (${r.emailStatut == 'ENVOYE'} ? ' — e-mail également envoyé' : '')"></div>
+                        <div th:if="${not #lists.isEmpty(r.messages)}" style="margin:.4rem 0 .4rem 1rem">
+                            <div th:each="m : ${r.messages}" class="texte-long">
+                                <span class="doux" th:text="${#temporals.format(m.dateMessage, 'dd/MM/yyyy HH:mm')} + ' — ' + ${m.auteurNom} + (${m.estFournisseur()} ? ' (fournisseur)' : ' (achats)') + ' :'"></span>
+                                <strong th:if="${m.solution != null}" th:text="${m.libelleSolution} + ' —'"></strong>
+                                <span th:text="${m.message}"></span>
+                            </div>
                         </div>
                         <div th:if="${r.resolution}" class="doux" th:text="'Résolution : ' + ${r.resolution}"></div>
+                        <form th:if="${r.estOuverte() and !r.estEnCours() and utilisateur.aRole('ACHAT')}" method="post" class="actions"
+                              th:action="@{/achat/reclamations/{id}/en-cours(id=${r.id})}">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <input type="hidden" name="retour" th:value="${bc.id}">
+                            <input type="text" name="commentaire" placeholder="Solution retenue (ex. remplacement attendu le …)" required style="flex:1">
+                            <button type="submit" class="bouton petit secondaire">Passer en cours de résolution</button>
+                        </form>
                         <form th:if="${r.estOuverte() and utilisateur.aRole('ACHAT')}" method="post" class="actions"
                               th:action="@{/achat/reclamations/{id}/resoudre(id=${r.id})}">
                             <input th:replace="~{fragments/layout :: csrf}">
                             <input type="hidden" name="retour" th:value="${bc.id}">
-                            <input type="text" name="resolution" placeholder="Comment a-t-elle été résolue ?" required style="flex:1">
+                            <input type="text" name="resolution" placeholder="Vérification effectuée : comment a-t-elle été résolue ?" required style="flex:1">
                             <button type="submit" class="bouton petit succes">Marquer comme résolue</button>
                         </form>
                     </div>

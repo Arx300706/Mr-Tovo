@@ -1041,3 +1041,35 @@ ALTER TABLE notification ADD CONSTRAINT notification_destinataire_check
 -- =================================================================
 ALTER TABLE offre_fournisseur ADD COLUMN IF NOT EXISTS proforma_importe_nom VARCHAR(255);
 ALTER TABLE offre_fournisseur ADD COLUMN IF NOT EXISTS proforma_importe_pdf BYTEA;
+
+-- =================================================================
+-- 11. ÉVOLUTION : réclamations transmises dans l'espace fournisseur (e-mail facultatif)
+--     statuts ouverte / reponse fournisseur recue / en cours de resolution / resolue + historique des échanges
+-- =================================================================
+INSERT INTO statut_reclamation (libelle) VALUES ('reponse fournisseur recue'), ('en cours de resolution')
+ON CONFLICT (libelle) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS reclamation_message (
+    id_reclamation_message SERIAL PRIMARY KEY,
+    id_reclamation         INT NOT NULL REFERENCES reclamation (id_reclamation),
+    auteur_type            VARCHAR(12) NOT NULL CHECK (auteur_type IN ('FOURNISSEUR', 'ACHAT')),
+    auteur_nom             VARCHAR(200) NOT NULL,
+    solution               VARCHAR(20),
+    message                TEXT NOT NULL,
+    date_message           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_reclamation_message ON reclamation_message (id_reclamation);
+
+-- Réponses déjà données par des fournisseurs : on les reprend dans l'historique (sans doublon) et on aligne le statut
+INSERT INTO reclamation_message (id_reclamation, auteur_type, auteur_nom, solution, message, date_message)
+SELECT r.id_reclamation, 'FOURNISSEUR', f.nom, r.solution_fournisseur, r.reponse_fournisseur, COALESCE(r.date_reponse, r.date_creation)
+FROM reclamation r
+JOIN bon_commande_ligne l ON l.id_bon_commande_ligne = r.id_bon_commande_ligne
+JOIN bon_commande bc ON bc.id_bon_commande = l.id_bon_commande
+JOIN fournisseur f ON f.id_fournisseur = bc.id_fournisseur
+WHERE r.reponse_fournisseur IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM reclamation_message m WHERE m.id_reclamation = r.id_reclamation);
+
+UPDATE reclamation SET id_statut_reclamation = (SELECT id_statut_reclamation FROM statut_reclamation WHERE libelle = 'reponse fournisseur recue')
+WHERE reponse_fournisseur IS NOT NULL
+  AND id_statut_reclamation = (SELECT id_statut_reclamation FROM statut_reclamation WHERE libelle = 'ouverte');

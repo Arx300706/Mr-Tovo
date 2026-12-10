@@ -215,7 +215,7 @@ public class AchatController {
     // ---------------------------------------------------------------- Réclamations
 
     @GetMapping("/achat/reclamations")
-    public String reclamations(@RequestParam(defaultValue = StatutReclamation.OUVERTE) String statut, Model model) {
+    public String reclamations(@RequestParam(defaultValue = ReclamationService.ACTIVES) String statut, Model model) {
         model.addAttribute("reclamations", reclamationService.lister(statut));
         model.addAttribute("statuts", references.tous(StatutReclamation.class));
         model.addAttribute("statut", statut);
@@ -226,8 +226,17 @@ public class AchatController {
     public String ouvrirReclamation(@PathVariable Integer id, @PathVariable Integer idLigne, @ModelAttribute ReclamationForm form,
                                     @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
         var r = reclamationService.ouvrir(idLigne, form, u);
-        redirect.addFlashAttribute("succes", "Réclamation ouverte. " + r.getLibelleEmail() + ".");
+        redirect.addFlashAttribute("succes", "Réclamation enregistrée et transmise au fournisseur avec succès.");
         return "redirect:/achats/commandes/" + id;
+    }
+
+    @PostMapping("/achat/reclamations/{id}/en-cours")
+    public String reclamationEnCours(@PathVariable Integer id, @RequestParam(required = false) String commentaire,
+                                     @RequestParam(required = false) Integer retour,
+                                     @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        reclamationService.demarrerResolution(id, commentaire, u);
+        redirect.addFlashAttribute("succes", "Réclamation en cours de résolution : le fournisseur est informé.");
+        return retour != null ? "redirect:/achats/commandes/" + retour : "redirect:/achat/reclamations";
     }
 
     @PostMapping("/achat/reclamations/{id}/resoudre")
