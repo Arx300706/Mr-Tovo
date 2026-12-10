@@ -15,29 +15,29 @@
 
         <div class="carte tableau-conteneur">
             <table>
-                <thead><tr><th>Facture</th><th>Bon de commande</th><th>Fournisseur</th><th class="nombre">Montant facturé</th><th class="nombre">Montant dû</th><th>Contrôle</th><th>Statut</th><th></th></tr></thead>
+                <thead><tr><th>Facture</th><th>Bon de commande</th><th>Fournisseur</th><th class="nombre">Montant facturé</th><th class="nombre">Avoir</th><th class="nombre">Montant dû</th><th class="nombre">Déjà payé</th><th>Contrôle</th><th>Statut</th><th></th></tr></thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(factures)}"><td colspan="8" class="vide">Aucune facture enregistrée.</td></tr>
+                <tr th:if="${#lists.isEmpty(factures)}"><td colspan="10" class="vide">Aucune facture enregistrée.</td></tr>
                 <tr th:each="f : ${factures}">
                     <td th:text="${f.numeroFacture} + ' (' + ${#temporals.format(f.dateFacture, 'dd/MM/yyyy')} + ')'"></td>
                     <td><a th:href="@{/achats/commandes/{id}(id=${f.bonCommande.id})}" th:text="${f.bonCommande.numero}"></a></td>
                     <td th:text="${f.bonCommande.fournisseur.nom}"></td>
                     <td class="nombre"><span th:replace="~{fragments/layout :: montant(${f.montant})}"></span></td>
+                    <td class="nombre"><span th:replace="~{fragments/layout :: montant(${f.montantAvoir})}"></span></td>
                     <td class="nombre"><span th:replace="~{fragments/layout :: montant(${f.bonCommande.montantDu()})}"></span></td>
+                    <td class="nombre"><span th:replace="~{fragments/layout :: montant(${f.montantPaye()})}"></span></td>
                     <td style="white-space:pre-line" class="doux" th:text="${f.resultatControle}"></td>
-                    <td><span th:replace="~{fragments/layout :: statut(${f.statut.libelle})}"></span></td>
+                    <td><span th:replace="~{fragments/layout :: statut(${f.statut.libelle})}"></span>
+                        <div class="doux" th:each="p : ${f.paiements}" th:text="${#temporals.format(p.datePaiement, 'dd/MM/yyyy')} + ' : ' + ${#numbers.formatDecimal(p.montant, 1, 'WHITESPACE', 0, 'POINT')} + ' Ar (' + ${p.libelleMode} + ')'"></div></td>
                     <td>
-                        <div class="actions" th:unless="${f.statutEst('payee')}">
-                            <form th:action="@{/finance/achats/factures/{id}/payer(id=${f.id})}" method="post" data-confirmer="Payer cette facture ?">
-                                <input th:replace="~{fragments/layout :: csrf}">
-                                <button type="submit" class="bouton petit succes">Payer</button>
-                            </form>
+                        <div class="actions" th:unless="${f.statutEst('payee')}" style="flex-direction:column;align-items:stretch">
+                            <div th:replace="~{fragments/achat :: paiement(${f}, null)}"></div>
                             <form th:action="@{/finance/achats/factures/{id}/recontroler(id=${f.id})}" method="post">
                                 <input th:replace="~{fragments/layout :: csrf}">
                                 <button type="submit" class="bouton petit secondaire">Recontrôler</button>
                             </form>
                         </div>
-                        <span class="doux" th:if="${f.statutEst('payee')}" th:text="'Payée le ' + ${#temporals.format(f.datePaiement, 'dd/MM/yyyy')}"></span>
+                        <span class="doux" th:if="${f.statutEst('payee')}" th:text="'Soldée le ' + ${#temporals.format(f.datePaiement, 'dd/MM/yyyy')}"></span>
                     </td>
                 </tr>
                 </tbody>

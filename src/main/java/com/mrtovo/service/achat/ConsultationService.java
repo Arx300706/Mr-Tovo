@@ -28,7 +28,8 @@ import java.util.Set;
 public class ConsultationService {
 
     /** Une offre avec ses écarts par rapport au meilleur prix / délai, et l'indication « proposée par le système ». */
-    public record OffreComparee(OffreFournisseur offre, SelectionFournisseur.Ecarts ecarts, boolean proposee) {
+    public record OffreComparee(OffreFournisseur offre, SelectionFournisseur.Ecarts ecarts, boolean proposee,
+                                BigDecimal ecartPrixMontant, BigDecimal score, boolean meilleurScore) {
     }
 
     private final DemandeAchatService demandeService;
@@ -103,7 +104,7 @@ public class ConsultationService {
         return sb.toString();
     }
 
-    /** Saisie d'une proforma : un prix unitaire pour chaque ligne à acheter, plus les deux délais. */
+    /** Saisie par le service achats d'une proforma reçue du fournisseur (e-mail, papier ou autre). */
     public OffreFournisseur saisir(Integer idDemande, OffreForm f, UtilisateurConnecte u) {
         DemandeAchat d = demandeService.trouver(idDemande);
         verifierConsultation(d);
@@ -113,6 +114,33 @@ public class ConsultationService {
         Fournisseur fournisseur = fournisseurRepository.findById(f.getIdFournisseur())
                 .filter(Fournisseur::isEstActif)
                 .orElseThrow(() -> new RegleMetierException("Fournisseur introuvable ou inactif"));
+        String canal = f.getCanalReponse() == null || f.getCanalReponse().isBlank() ? "AUTRE" : f.getCanalReponse();
+        if (!List.of("EMAIL", "PAPIER", "AUTRE").contains(canal)) {
+            throw new RegleMetierException("Canal de réponse invalide");
+        }
+        return enregistrerOffre(d, fournisseur, f, canal, u);
+    }
+
+    /**
+     * Le fournisseur dépose lui-même sa proforma depuis son espace. L'identité vient de la session : on ne
+     * l'accepte jamais depuis le formulaire, et il faut que la demande de cotation lui ait bien été adressée.
+     */
+    public OffreFournisseur deposerDepuisPortail(Integer idDemande, Integer idFournisseur, OffreForm f) {
+        DemandeAchat d = demandeService.trouver(idDemande);
+        Fournisseur fournisseur = fournisseurRepository.findById(idFournisseur)
+                .orElseThrow(() -> new RessourceIntrouvableException("Fournisseur introuvable"));
+        if (!cotationRepository.existsByDemandeIdAndFournisseurId(idDemande, idFournisseur)) {
+            throw new RessourceIntrouvableException("Consultation introuvable");
+        }
+        verifierConsultation(d);
+        OffreFournisseur offre = enregistrerOffre(d, fournisseur, f, "PORTAIL", null);
+        notifier.serviceAchats(null, fournisseur.getNom() + " a déposé sa proforma pour la demande " + d.getReference() + ".",
+                DemandeAchatService.lien(d));
+        return offre;
+    }
+
+    private OffreFournisseur enregistrerOffre(DemandeAchat d, Fournisseur fournisseur, OffreForm f, String canal, UtilisateurConnecte u) {
+        Integer idDemande = d.getId();
         if (!cotationRepository.existsByDemandeIdAndFournisseurId(idDemande, fournisseur.getId())) {
             throw new RegleMetierException("Envoyez d'abord la demande de cotation à « " + fournisseur.getNom()
                     + " » : une offre ne peut venir que d'un fournisseur consulté");
@@ -126,6 +154,9 @@ public class ConsultationService {
         if (f.getDelaiPaiement() == null || f.getDelaiPaiement() < 0) {
             throw new RegleMetierException("Indiquez le délai de paiement (en jours)");
         }
+        if (f.getValiditeJours() != null && f.getValiditeJours() < 1) {
+            throw new RegleMetierException("La durée de validité doit être d'au moins 1 jour");
+        }
 
         OffreFournisseur offre = new OffreFournisseur();
         offre.setDemande(d);
@@ -134,11 +165,8 @@ public class ConsultationService {
                 ? null : f.getReferenceProforma().trim());
         offre.setDelaiLivraison(f.getDelaiLivraison());
         offre.setDelaiPaiement(f.getDelaiPaiement());
+        offre.setValiditeJours(f.getValiditeJours());
         offre.setCommentaire(f.getCommentaire());
-        String canal = f.getCanalReponse() == null || f.getCanalReponse().isBlank() ? "AUTRE" : f.getCanalReponse();
-        if (!List.of("EMAIL", "PAPIER", "AUTRE").contains(canal)) {
-            throw new RegleMetierException("Canal de réponse invalide");
-        }
         offre.setCanalReponse(canal);
         BigDecimal total = BigDecimal.ZERO;
         for (DemandeAchatLigne l : d.getLignes()) {
@@ -159,7 +187,8 @@ public class ConsultationService {
         offre.setMontantTotal(total);
         offreRepository.save(offre);
         traceService.tracer(HistoriqueStatut.DEMANDE_ACHAT, d.getId(), d.getStatut().getLibelle(), d.getStatut().getLibelle(), u,
-                "Offre saisie (réponse par " + offre.getLibelleCanal().toLowerCase() + ") : " + fournisseur.getNom() + " — " + total.toPlainString() + " Ar, livraison " + offre.getDelaiLivraison()
+                "Offre " + (u == null ? "déposée par le fournisseur " : "saisie (réponse par " + offre.getLibelleCanal().toLowerCase() + ") : ")
+                        + fournisseur.getNom() + " — " + total.toPlainString() + " Ar, livraison " + offre.getDelaiLivraison()
                         + " j, paiement " + offre.getDelaiPaiement() + " j");
         return offre;
     }
@@ -175,17 +204,50 @@ public class ConsultationService {
                 "Offre de " + offre.getFournisseur().getNom() + " supprimée");
     }
 
-    /** Offres avec leurs écarts ; l'offre « proposée » est la plus avantageuse selon les règles paramétrées. */
+    /** Offres avec leurs écarts, leur score multicritère ; l'offre « proposée » est la plus avantageuse selon les règles. */
     @Transactional(readOnly = true)
     public List<OffreComparee> comparer(Integer idDemande) {
         List<OffreFournisseur> offres = offres(idDemande);
         List<SelectionFournisseur.Critere> criteres = criteres(offres);
         SelectionFournisseur.Regles regles = parametres.regles();
+        SelectionFournisseur.Poids poids = parametres.poids();
         Integer proposee = SelectionFournisseur.meilleure(criteres, regles);
-        return offres.stream()
-                .map(o -> new OffreComparee(o,
-                        SelectionFournisseur.ecarts(critere(o), criteres, regles), o.getId().equals(proposee)))
-                .toList();
+        BigDecimal minTotal = criteres.stream().map(SelectionFournisseur.Critere::total).min(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
+        List<BigDecimal> scores = offres.stream().map(o -> SelectionFournisseur.score(critere(o), criteres, poids)).toList();
+        BigDecimal meilleur = scores.stream().max(BigDecimal::compareTo).orElse(BigDecimal.ZERO);
+        List<OffreComparee> resultat = new java.util.ArrayList<>();
+        for (int i = 0; i < offres.size(); i++) {
+            OffreFournisseur o = offres.get(i);
+            resultat.add(new OffreComparee(o, SelectionFournisseur.ecarts(critere(o), criteres, regles),
+                    o.getId().equals(proposee), o.getMontantTotal().subtract(minTotal), scores.get(i),
+                    scores.get(i).compareTo(meilleur) == 0));
+        }
+        return resultat;
+    }
+
+    /** Photographie de l'analyse (valeurs, écarts, seuils, pondérations, scores) conservée avec la décision. */
+    private String photographie(Integer idDemande) {
+        SelectionFournisseur.Regles r = parametres.regles();
+        SelectionFournisseur.Poids p = parametres.poids();
+        StringBuilder sb = new StringBuilder("Analyse du ").append(java.time.LocalDateTime.now()
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))).append('\n')
+                .append("Seuils : prix ").append(r.ecartPrixPct().stripTrailingZeros().toPlainString()).append(" %, livraison ")
+                .append(r.ecartLivraison()).append(" j, paiement ").append(r.ecartPaiement()).append(" j — ordre ")
+                .append(String.join(" > ", r.ordre())).append('\n')
+                .append("Pondérations : prix ").append(p.prix()).append(" %, livraison ").append(p.livraison())
+                .append(" %, paiement ").append(p.paiement()).append(" %\n");
+        for (OffreComparee c : comparer(idDemande)) {
+            var e = c.ecarts();
+            sb.append("- ").append(c.offre().getFournisseur().getNom()).append(" : ")
+                    .append(c.offre().getMontantTotal().toPlainString()).append(" Ar (écart ").append(c.ecartPrixMontant().toPlainString())
+                    .append(" Ar, ").append(e.prixPct().toPlainString()).append(" %").append(e.prixHorsSeuil() ? " DÉPASSEMENT" : "")
+                    .append("), livraison ").append(c.offre().getDelaiLivraison()).append(" j (écart ").append(e.livraisonJours())
+                    .append(e.livraisonHorsSeuil() ? " DÉPASSEMENT" : "").append("), paiement ").append(c.offre().getDelaiPaiement())
+                    .append(" j (écart ").append(e.paiementJours()).append(e.paiementHorsSeuil() ? " DÉPASSEMENT" : "")
+                    .append("), score ").append(c.score().toPlainString())
+                    .append(c.proposee() ? " [proposée par le système]" : "").append('\n');
+        }
+        return sb.toString().trim();
     }
 
     /** Choix du fournisseur puis transmission à la validation financière, selon le seuil sur le montant total. */
@@ -205,6 +267,7 @@ public class ConsultationService {
         if (ecartAvecProposition && (justification == null || justification.isBlank())) {
             throw new RegleMetierException("Ce n'est pas l'offre proposée par le système : justifiez votre choix");
         }
+        d.setAnalyseSnapshot(photographie(idDemande));
         d.setOffreRetenue(retenue);
         d.setMontantRetenu(retenue.getMontantTotal());
         d.setJustificationChoix(justification == null || justification.isBlank() ? null : justification.trim());

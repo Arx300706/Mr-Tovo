@@ -34,6 +34,7 @@ public class BadgeService {
     private final FactureRepository factureRepository;
     private final ReclamationRepository reclamationRepository;
     private final DemandeAchatService demandeAchatService;
+    private final com.mrtovo.service.achat.PortailFournisseurService portailFournisseurService;
 
     public Map<String, Long> calculer(UtilisateurConnecte u) {
         Map<String, Long> b = new HashMap<>();
@@ -41,6 +42,12 @@ public class BadgeService {
             return b;
         }
         b.put("notifications", notificationService.nonLues(u));
+        if (u.estFournisseur()) {
+            b.put("fournisseurCotations", portailFournisseurService.nbCotationsAttendues(u.getId()));
+            b.put("fournisseurCommandes", portailFournisseurService.nbCommandesAConfirmer(u.getId()));
+            b.put("fournisseurReclamations", portailFournisseurService.nbReclamationsSansReponse(u.getId()));
+            return b;
+        }
         if (u.estCandidat()) {
             b.put("propositions", propositionRepository.countByCandidatureCompteIdAndStatutLibelle(u.getId(), StatutProposition.ENREGISTRE));
             b.put("contrats", contratRepository.countByCandidatureCompteIdAndStatutLibelle(u.getId(), StatutContrat.CREE));

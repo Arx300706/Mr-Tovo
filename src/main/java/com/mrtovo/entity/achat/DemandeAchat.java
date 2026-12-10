@@ -72,6 +72,14 @@ public class DemandeAchat {
     @Column(columnDefinition = "text")
     private String justificationChoix;
 
+    /** Pourquoi le supérieur a demandé une correction (statut « a corriger »). */
+    @Column(columnDefinition = "text")
+    private String commentaireCorrection;
+
+    /** Photographie de l'analyse comparative au moment du choix (écarts, seuils, pondérations, scores). */
+    @Column(columnDefinition = "text")
+    private String analyseSnapshot;
+
     private BigDecimal montantRetenu;
 
     @CreationTimestamp

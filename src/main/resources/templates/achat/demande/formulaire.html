@@ -8,12 +8,13 @@
         <div th:replace="~{fragments/layout :: messages}"></div>
         <div class="entete-page">
             <div>
-                <h1>Nouvelle demande d'achat</h1>
+                <h1 th:text="${actionForm != null} ? 'Corriger la demande d’achat' : 'Nouvelle demande d’achat'">Nouvelle demande d'achat</h1>
+                <p th:if="${commentaireCorrection != null}" class="message erreur" th:text="'Correction demandée : ' + ${commentaireCorrection}"></p>
                 <p>Exprimez votre besoin : votre supérieur le valide, puis le service achats contrôle le stock avant tout achat.</p>
             </div>
         </div>
 
-        <form class="carte" th:action="@{/espace/achats/nouvelle}" th:object="${form}" method="post" novalidate>
+        <form class="carte" th:action="@{${actionForm != null ? actionForm : '/espace/achats/nouvelle'}}" th:object="${form}" method="post" novalidate>
             <input th:replace="~{fragments/layout :: csrf}">
 
             <fieldset>

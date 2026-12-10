@@ -51,6 +51,12 @@ public class ReceptionService {
         if (!bc.statutEst(StatutBonCommande.EMIS) && !bc.statutEst(StatutBonCommande.PARTIELLEMENT_RECU)) {
             throw new RegleMetierException("Ce bon de commande n'attend plus de réception (statut : « " + bc.getStatut().getLibelle() + " »)");
         }
+        if (!u.aRole(com.mrtovo.security.Roles.MAGASINIER)) {
+            throw new RegleMetierException("Seul le magasinier enregistre les réceptions");
+        }
+        if (BonCommande.REFUSEE.equals(bc.getConfirmationFournisseur())) {
+            throw new RegleMetierException("Le fournisseur a refusé ce bon de commande : aucune livraison n'est attendue");
+        }
         if (f.getDateReception() == null || f.getDateReception().isAfter(LocalDate.now())) {
             throw new RegleMetierException("La date de réception est obligatoire et ne peut pas être dans le futur");
         }

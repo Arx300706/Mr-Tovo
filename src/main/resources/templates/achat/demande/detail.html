@@ -52,11 +52,29 @@
                     </table>
                 </div>
 
+                <!-- ===== Correction demandée ===== -->
+                <div class="carte" th:if="${demande.statut.libelle == 'a corriger'}">
+                    <h2>Correction demandée</h2>
+                    <p class="texte-long" th:text="${demande.commentaireCorrection}"></p>
+                    <div class="actions" th:if="${peutCorriger}">
+                        <a class="bouton" th:href="@{/espace/achats/{id}/corriger(id=${demande.id})}">Corriger et soumettre de nouveau</a>
+                    </div>
+                    <p class="doux" th:unless="${peutCorriger}">En attente de la correction du demandeur.</p>
+                </div>
+
                 <!-- ===== Supérieur hiérarchique ===== -->
                 <div class="carte" th:if="${peutValiderSuperieur}">
                     <h2>Validation du supérieur hiérarchique</h2>
                     <p class="doux">Validez cette demande pour la transmettre au service achats.</p>
                     <div th:replace="~{fragments/achat :: decision('/manager/achats/' + ${demande.id} + '/valider', 'Valider la demande', '/achats/demandes/' + ${demande.id} + '/refuser')}"></div>
+                    <form th:action="@{/manager/achats/{id}/corriger(id=${demande.id})}" method="post" style="margin-top:1rem">
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="champ">
+                            <label for="commentaire-correction">Demander une correction au demandeur <span class="facultatif">(commentaire obligatoire)</span></label>
+                            <textarea id="commentaire-correction" name="commentaire" rows="2" required></textarea>
+                        </div>
+                        <button type="submit" class="bouton secondaire">Renvoyer pour correction</button>
+                    </form>
                 </div>
 
                 <!-- ===== Contrôle du stock (service achats) ===== -->
@@ -123,24 +141,27 @@
                                     <th>Fournisseur</th><th class="nombre">Montant total</th>
                                     <th class="nombre">Livraison</th><th class="nombre">Paiement</th>
                                     <th class="nombre">Écart prix</th><th class="nombre">Écart livraison</th><th class="nombre">Écart paiement</th>
+                                    <th class="nombre">Score</th>
                                     <th></th>
                                 </tr>
                                 </thead>
                                 <tbody>
-                                <tr th:if="${#lists.isEmpty(offres)}"><td colspan="9" class="vide">Aucune offre saisie.</td></tr>
+                                <tr th:if="${#lists.isEmpty(offres)}"><td colspan="10" class="vide">Aucune offre saisie.</td></tr>
                                 <tr th:each="o : ${offres}" th:classappend="${o.proposee()} ? 'mise-en-avant'">
                                     <td th:if="${peutSaisirOffre}"><input type="radio" name="idOffre" th:value="${o.offre().id}"></td>
                                     <td>
                                         <strong th:text="${o.offre().fournisseur.nom}"></strong>
                                         <div class="doux" th:text="'Réponse par ' + ${o.offre().libelleCanal}"></div>
                                         <div class="doux" th:if="${o.offre().referenceProforma}" th:text="'Proforma ' + ${o.offre().referenceProforma}"></div>
+                                        <div class="doux" th:if="${o.offre().validiteJours != null}" th:text="'Valable ' + ${o.offre().validiteJours} + ' jours'"></div>
                                     </td>
                                     <td class="nombre"><span th:replace="~{fragments/layout :: montant(${o.offre().montantTotal})}"></span></td>
                                     <td class="nombre" th:text="${o.offre().delaiLivraison} + ' j'"></td>
                                     <td class="nombre" th:text="${o.offre().delaiPaiement} + ' j'"></td>
-                                    <td class="nombre" th:classappend="${o.ecarts().prixHorsSeuil()} ? 'hors-seuil'" th:text="'+' + ${o.ecarts().prixPct()} + ' %'"></td>
+                                    <td class="nombre" th:classappend="${o.ecarts().prixHorsSeuil()} ? 'hors-seuil'" th:text="'+' + ${#numbers.formatDecimal(o.ecartPrixMontant(), 1, 'WHITESPACE', 0, 'POINT')} + ' Ar (+' + ${o.ecarts().prixPct()} + ' %)'"></td>
                                     <td class="nombre" th:classappend="${o.ecarts().livraisonHorsSeuil()} ? 'hors-seuil'" th:text="'+' + ${o.ecarts().livraisonJours()} + ' j'"></td>
                                     <td class="nombre" th:classappend="${o.ecarts().paiementHorsSeuil()} ? 'hors-seuil'" th:text="'−' + ${o.ecarts().paiementJours()} + ' j'"></td>
+                                    <td class="nombre"><strong th:text="${o.score()}"></strong><div class="doux" th:if="${o.meilleurScore() and #lists.size(offres) > 1}">meilleur score</div></td>
                                     <td>
                                         <span class="pastille-offre" th:if="${o.proposee()}">Proposée</span>
                                         <span class="pastille-offre" th:if="${demande.offreRetenue != null and demande.offreRetenue.id == o.offre().id}">Retenue</span>
@@ -150,7 +171,7 @@
                             </table>
                         </div>
                         <p class="doux" th:if="${not #lists.isEmpty(offres)}"
-                           th:text="'Écarts calculés sur le montant total par rapport à la meilleure offre ; en rouge : au-delà des seuils (prix ' + ${regles.ecartPrixPct()} + ' %, livraison ' + ${regles.ecartLivraison()} + ' j, paiement ' + ${regles.ecartPaiement()} + ' j). Priorité : ' + ${#strings.listJoin(regles.ordre(), ' > ')} + '. À égalité : livraison la plus rapide, puis paiement le plus long.'"></p>
+                           th:text="'Écarts calculés sur le montant total par rapport à la meilleure offre ; en rouge : au-delà des seuils (prix ' + ${regles.ecartPrixPct()} + ' %, livraison ' + ${regles.ecartLivraison()} + ' j, paiement ' + ${regles.ecartPaiement()} + ' j). Priorité : ' + ${#strings.listJoin(regles.ordre(), ' > ')} + '. Le score multicritère (0 à 100, pondérations paramétrées) est une aide à la décision, pas une décision. À égalité : livraison la plus rapide, puis paiement le plus long.'"></p>
                         <div th:if="${peutSaisirOffre and not #lists.isEmpty(offres)}">
                             <div class="champ">
                                 <label for="justification">Justification <span class="facultatif">(obligatoire si vous ne retenez pas l'offre proposée)</span></label>
@@ -199,6 +220,10 @@
                         </div>
                         <div class="ligne">
                             <div class="champ">
+                                <label for="validiteJours">Validité de la proforma (jours) <span class="facultatif">(facultatif)</span></label>
+                                <input type="number" id="validiteJours" name="validiteJours" min="1">
+                            </div>
+                            <div class="champ">
                                 <label for="delaiLivraison">Délai de livraison (jours)</label>
                                 <input type="number" id="delaiLivraison" name="delaiLivraison" min="0" required>
                             </div>
@@ -240,6 +265,8 @@
                             <span th:replace="~{fragments/layout :: montant(${seuil})}"></span> —
                             <span th:text="${demande.montantRetenu.compareTo(seuil) > 0} ? 'au-dessus : validation obligatoire de la direction financière' : 'jusqu’au seuil : validation du chef comptable'"></span>
                         </dd>
+                        <dt th:if="${demande.analyseSnapshot}">Analyse conservée</dt>
+                        <dd class="texte-long" style="white-space:pre-line" th:if="${demande.analyseSnapshot}" th:text="${demande.analyseSnapshot}"></dd>
                         <dt th:if="${demande.justificationChoix}">Justification</dt>
                         <dd class="texte-long" th:if="${demande.justificationChoix}" th:text="${demande.justificationChoix}"></dd>
                         <dt th:if="${bonCommande != null}">Bon de commande</dt>
@@ -263,6 +290,14 @@
                     <h2>Décision de la direction générale</h2>
                     <p class="doux">La direction générale tranche en dernier ressort. La validation émet le bon de commande.</p>
                     <div th:replace="~{fragments/achat :: decision('/directeur/achats/' + ${demande.id} + '/valider', 'Valider et émettre le bon de commande', '/achats/demandes/' + ${demande.id} + '/refuser')}"></div>
+                    <form th:action="@{/directeur/achats/{id}/nouvelle-consultation(id=${demande.id})}" method="post" style="margin-top:1rem">
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="champ">
+                            <label for="motif-nouvelle">Rejeter ce choix et demander une nouvelle consultation <span class="facultatif">(motif obligatoire)</span></label>
+                            <textarea id="motif-nouvelle" name="commentaire" rows="2" required></textarea>
+                        </div>
+                        <button type="submit" class="bouton secondaire">Rejeter et relancer la consultation</button>
+                    </form>
                 </div>
 
                 <!-- ===== Refus seul (service achats) ===== -->

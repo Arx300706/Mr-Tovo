@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Espace fournisseur')}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1 th:text="'Espace fournisseur — ' + ${utilisateur.nomComplet}">Espace fournisseur</h1>
+                <p>Vous ne voyez ici que vos propres consultations, commandes et réclamations.</p>
+            </div>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <h2>Demandes de cotation à traiter</h2>
+            <table>
+                <thead><tr><th>Demande</th><th>Objet</th><th>Reçue le</th><th></th></tr></thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(cotations)}"><td colspan="4" class="vide">Aucune demande de cotation en attente.</td></tr>
+                <tr th:each="c : ${cotations}">
+                    <td th:text="${c.demande.reference}"></td>
+                    <td th:text="${c.demande.objet}"></td>
+                    <td th:text="${#temporals.format(c.dateEnvoi, 'dd/MM/yyyy')}"></td>
+                    <td><a class="bouton petit" th:href="@{/fournisseur/cotations/{id}(id=${c.demande.id})}">Déposer ma proforma</a></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <h2>Mes proformas</h2>
+            <table>
+                <thead><tr><th>Demande</th><th class="nombre">Montant total</th><th class="nombre">Livraison</th><th class="nombre">Paiement</th><th>Déposée le</th></tr></thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(offres)}"><td colspan="5" class="vide">Aucune proforma déposée.</td></tr>
+                <tr th:each="o : ${offres}">
+                    <td><a th:href="@{/fournisseur/cotations/{id}(id=${o.demande.id})}" th:text="${o.demande.reference}"></a></td>
+                    <td class="nombre"><span th:replace="~{fragments/layout :: montant(${o.montantTotal})}"></span></td>
+                    <td class="nombre" th:text="${o.delaiLivraison} + ' j'"></td>
+                    <td class="nombre" th:text="${o.delaiPaiement} + ' j'"></td>
+                    <td th:text="${#temporals.format(o.dateSaisie, 'dd/MM/yyyy')}"></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <h2>Mes bons de commande</h2>
+            <table>
+                <thead><tr><th>Bon</th><th class="nombre">Montant</th><th>Statut</th><th>Votre réponse</th><th></th></tr></thead>
+                <tbody>
+                <tr th:if="${#lists.isEmpty(commandes)}"><td colspan="5" class="vide">Aucun bon de commande.</td></tr>
+                <tr th:each="c : ${commandes}">
+                    <td th:text="${c.numero}"></td>
+                    <td class="nombre"><span th:replace="~{fragments/layout :: montant(${c.montantTotal})}"></span></td>
+                    <td><span th:replace="~{fragments/layout :: statut(${c.statut.libelle})}"></span></td>
+                    <td th:text="${c.libelleConfirmation}"></td>
+                    <td><a class="bouton petit secondaire" th:href="@{/fournisseur/commandes/{id}(id=${c.id})}">Ouvrir</a></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="carte" id="reclamations">
+            <h2>Réclamations</h2>
+            <p class="doux" th:if="${#lists.isEmpty(reclamations)}">Aucune réclamation.</p>
+            <div th:each="r : ${reclamations}" style="margin-bottom:1.2rem">
+                <strong th:text="${r.libelleCause} + ' — ' + ${r.ligneCommande.article.libelle} + ' (' + ${r.ligneCommande.bonCommande.numero} + ')'"></strong>
+                <span th:replace="~{fragments/layout :: statut(${r.statut.libelle})}"></span>
+                <div class="texte-long" th:text="${r.description}"></div>
+                <div class="doux" th:if="${r.quantiteConcernee != null}" th:text="'Quantité concernée : ' + ${r.quantiteConcernee}"></div>
+                <div th:if="${r.estRepondue()}" class="texte-long">
+                    <strong th:text="'Votre réponse : ' + ${r.libelleSolution}"></strong> — <span th:text="${r.reponseFournisseur}"></span>
+                </div>
+                <form th:if="${r.estOuverte() and !r.estRepondue()}" method="post" th:action="@{/fournisseur/reclamations/{id}/repondre(id=${r.id})}" style="margin-top:.5rem">
+                    <input th:replace="~{fragments/layout :: csrf}">
+                    <div class="ligne">
+                        <div class="champ">
+                            <label>Votre réponse</label>
+                            <select name="solution" required>
+                                <option value="">Choisir…</option>
+                                <option value="REMPLACEMENT">Remplacement accepté</option>
+                                <option value="AVOIR">Avoir accepté</option>
+                                <option value="REPARATION">Réparation proposée</option>
+                                <option value="REFUS">Réclamation refusée (justification obligatoire)</option>
+                                <option value="AUTRE">Autre solution à négocier</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="champ"><textarea name="reponse" rows="2" placeholder="Explication, délai de remplacement, montant de l'avoir…" required></textarea></div>
+                    <button type="submit" class="bouton petit">Envoyer ma réponse</button>
+                </form>
+            </div>
+        </div>
+    </main>
+</div>
+</body>
+</html>

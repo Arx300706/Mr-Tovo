@@ -32,6 +32,15 @@
         </a>
     </th:block>
 
+    <!-- Fournisseur -->
+    <th:block th:if="${utilisateur != null and utilisateur.estFournisseur()}">
+        <div class="groupe">Espace fournisseur</div>
+        <a th:href="@{/fournisseur}" th:classappend="${pageCourante == '/fournisseur'} ? 'actif'">
+            Mes consultations, commandes et réclamations
+            <span th:replace="~{fragments/layout :: pastille(${(badges['fournisseurCotations'] ?: 0) + (badges['fournisseurCommandes'] ?: 0) + (badges['fournisseurReclamations'] ?: 0)})}"></span>
+        </a>
+    </th:block>
+
     <!-- Employé -->
     <th:block th:if="${utilisateur != null and utilisateur.estEmploye()}">
         <div class="groupe">Mon espace</div>
@@ -126,6 +135,7 @@
     <div class="utilisateur" th:if="${utilisateur != null}">
         <strong th:text="${utilisateur.nomComplet}">Nom</strong>
         <span th:if="${utilisateur.estCandidat()}">Candidat</span>
+        <span th:if="${utilisateur.estFournisseur()}" th:text="'Fournisseur · ' + ${utilisateur.identifiant}">Fournisseur</span>
         <span th:if="${utilisateur.estEmploye()}"
               th:text="${utilisateur.identifiant} + (${utilisateur.libellePoste} != null ? ' · ' + ${utilisateur.libellePoste} : '')">Matricule</span>
         <form th:action="@{/deconnexion}" method="post">

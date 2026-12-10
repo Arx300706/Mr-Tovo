@@ -14,6 +14,10 @@ public interface ReclamationRepository extends JpaRepository<Reclamation, Intege
 
     List<Reclamation> findByLigneCommandeBonCommandeIdOrderByDateCreationDesc(Integer idBonCommande);
 
+    List<Reclamation> findByLigneCommandeBonCommandeFournisseurIdOrderByDateCreationDesc(Integer idFournisseur);
+
+    long countByLigneCommandeBonCommandeFournisseurIdAndStatutLibelleAndReponseFournisseurIsNull(Integer idFournisseur, String statut);
+
     long countByStatutLibelle(String statut);
 
     boolean existsByLigneCommandeBonCommandeIdAndStatutLibelle(Integer idBonCommande, String statut);

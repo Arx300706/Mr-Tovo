@@ -10,5 +10,7 @@ public interface OffreFournisseurRepository extends JpaRepository<OffreFournisse
 
     List<OffreFournisseur> findByDemandeIdOrderByDateSaisieAscIdAsc(Integer idDemande);
 
+    List<OffreFournisseur> findByFournisseurIdOrderByDateSaisieDesc(Integer idFournisseur);
+
     boolean existsByDemandeIdAndFournisseurId(Integer idDemande, Integer idFournisseur);
 }

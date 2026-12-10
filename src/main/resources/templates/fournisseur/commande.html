@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${bc.numero})}"></head>
+<body>
+<div class="app">
+    <aside th:replace="~{fragments/layout :: menu}"></aside>
+    <main class="contenu">
+        <div th:replace="~{fragments/layout :: messages}"></div>
+        <div class="entete-page">
+            <div>
+                <h1 th:text="'Bon de commande ' + ${bc.numero}">Bon de commande</h1>
+                <p th:text="'Émis le ' + ${#temporals.format(bc.dateEmission, 'dd/MM/yyyy')} + ' — livraison prévue le ' + ${bc.dateLivraisonPrevue != null ? #temporals.format(bc.dateLivraisonPrevue, 'dd/MM/yyyy') : '—'} + ' — paiement à ' + ${bc.delaiPaiement} + ' jours'"></p>
+            </div>
+            <div class="actions">
+                <span th:replace="~{fragments/layout :: statut(${bc.statut.libelle})}"></span>
+                <a class="bouton secondaire" th:href="@{/fournisseur}">Retour</a>
+            </div>
+        </div>
+
+        <div class="carte tableau-conteneur">
+            <h2>Lignes</h2>
+            <table>
+                <thead><tr><th>Article</th><th class="nombre">Quantité</th><th class="nombre">Prix unitaire</th><th class="nombre">Reçue conforme</th><th class="nombre">Reste à livrer</th></tr></thead>
+                <tbody>
+                <tr th:each="l : ${bc.lignes}">
+                    <td th:text="${l.article.designation}"></td>
+                    <td class="nombre" th:text="${l.quantiteCommandee}"></td>
+                    <td class="nombre"><span th:replace="~{fragments/layout :: montant(${l.prixUnitaire})}"></span></td>
+                    <td class="nombre" th:text="${l.quantiteRecue}"></td>
+                    <td class="nombre" th:text="${l.reliquat()}"></td>
+                </tr>
+                </tbody>
+            </table>
+            <p><strong>Total : </strong><span th:replace="~{fragments/layout :: montant(${bc.montantTotal})}"></span></p>
+        </div>
+
+        <div class="carte">
+            <h2>Votre réponse</h2>
+            <p th:text="${bc.libelleConfirmation}"></p>
+            <p class="texte-long" th:if="${bc.motifRefus}" th:text="'Motif : ' + ${bc.motifRefus}"></p>
+            <div th:if="${bc.confirmationFournisseur == 'EN_ATTENTE' and bc.statutEst('emis')}">
+                <form th:action="@{/fournisseur/commandes/{id}/confirmer(id=${bc.id})}" method="post" class="actions">
+                    <input th:replace="~{fragments/layout :: csrf}">
+                    <button type="submit" class="bouton succes">Confirmer la commande</button>
+                </form>
+                <form th:action="@{/fournisseur/commandes/{id}/refuser(id=${bc.id})}" method="post" style="margin-top:1rem">
+                    <input th:replace="~{fragments/layout :: csrf}">
+                    <div class="champ"><label>Refuser la commande <span class="facultatif">(motif obligatoire)</span></label><textarea name="motif" rows="2" required></textarea></div>
+                    <button type="submit" class="bouton danger">Refuser la commande</button>
+                </form>
+            </div>
+        </div>
+    </main>
+</div>
+</body>
+</html>

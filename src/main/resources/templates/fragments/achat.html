@@ -15,5 +15,35 @@
     </div>
 </form>
 
+<!-- Règlement (total ou partiel) d'une facture contrôlée ; retour = id du bon de commande où revenir (facultatif) -->
+<form th:fragment="paiement(f, retour)" method="post" class="paiement"
+      th:action="@{/finance/achats/factures/{id}/payer(id=${f.id})}" data-confirmer="Enregistrer ce paiement ?">
+    <input th:replace="~{fragments/layout :: csrf}">
+    <input type="hidden" name="retour" th:value="${retour}" th:if="${retour != null}">
+    <div class="ligne">
+        <div class="champ">
+            <label>Montant (Ar)</label>
+            <input type="number" name="montant" min="1" step="any" th:placeholder="'Reste dû : ' + ${f.resteDu()}">
+        </div>
+        <div class="champ">
+            <label>Date</label>
+            <input type="date" name="datePaiement" th:value="${#temporals.format(#temporals.createToday(), 'yyyy-MM-dd')}">
+        </div>
+        <div class="champ">
+            <label>Mode</label>
+            <select name="modePaiement">
+                <option value="VIREMENT">Virement</option><option value="CHEQUE">Chèque</option>
+                <option value="ESPECES">Espèces</option><option value="MOBILE_MONEY">Mobile money</option>
+                <option value="AUTRE">Autre</option>
+            </select>
+        </div>
+        <div class="champ">
+            <label>Référence</label>
+            <input type="text" name="reference" maxlength="100" placeholder="N° virement / chèque">
+        </div>
+    </div>
+    <button type="submit" class="bouton succes petit">Payer (vide = tout le reste dû)</button>
+</form>
+
 </body>
 </html>

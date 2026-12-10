@@ -84,4 +84,25 @@ class SelectionFournisseurTests {
         assertThat(meilleure.prixPct()).isEqualByComparingTo("0");
         assertThat(meilleure.prixHorsSeuil()).isFalse();
     }
+
+    @Test
+    void scoreMulticritereDeLExempleDeLaSpecification() {
+        var a = offre(1, "10000000", 5, 30);
+        var b = offre(2, "9500000", 10, 0);
+        var c = offre(3, "10500000", 3, 60);
+        var toutes = List.of(a, b, c);
+        var poids = SelectionFournisseur.Poids.DEFAUT;
+        assertThat(SelectionFournisseur.score(a, toutes, poids)).isEqualByComparingTo("75.50");
+        assertThat(SelectionFournisseur.score(b, toutes, poids)).isEqualByComparingTo("59.00");
+        assertThat(SelectionFournisseur.score(c, toutes, poids)).isEqualByComparingTo("95.24");
+    }
+
+    @Test
+    void scoreSansDivisionParZeroQuandToutEstEgalOuNul() {
+        var a = offre(1, "100", 0, 0);
+        var b = offre(2, "100", 0, 0);
+        assertThat(SelectionFournisseur.score(a, List.of(a, b), SelectionFournisseur.Poids.DEFAUT)).isEqualByComparingTo("100.00");
+        var seule = offre(3, "0", 0, 0);
+        assertThat(SelectionFournisseur.score(seule, List.of(seule), SelectionFournisseur.Poids.DEFAUT)).isEqualByComparingTo("100.00");
+    }
 }

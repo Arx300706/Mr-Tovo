@@ -24,6 +24,8 @@ public class SecurityConfig {
                         .requestMatchers("/rh/**").hasRole(Roles.RH)
                         .requestMatchers("/finance/**").hasRole(Roles.FINANCE)
                         .requestMatchers("/directeur/**").hasRole(Roles.DIRECTEUR)
+                        .requestMatchers("/fournisseur/**").hasRole(Roles.FOURNISSEUR)
+                        .requestMatchers("/achat/commandes/*/reception").hasRole(Roles.MAGASINIER)
                         .requestMatchers("/achat/**").hasRole(Roles.ACHAT)
                         .requestMatchers("/espace/**", "/achats/**").hasRole(Roles.EMPLOYE)
                         .anyRequest().authenticated())

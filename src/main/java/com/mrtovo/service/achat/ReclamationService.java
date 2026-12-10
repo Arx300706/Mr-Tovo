@@ -61,7 +61,7 @@ public class ReclamationService {
         if (bc.statutEst(StatutBonCommande.PAYE)) {
             throw new RegleMetierException("Ce bon de commande est déjà payé : une réclamation n'est plus possible");
         }
-        if (!List.of(Reclamation.MAUVAISE_QUALITE, Reclamation.RETARD_LIVRAISON, Reclamation.ANOMALIE).contains(f.getCause())) {
+        if (!Reclamation.CAUSES.contains(f.getCause())) {
             throw new RegleMetierException("Choisissez la cause de la réclamation");
         }
         if (f.getDescription() == null || f.getDescription().isBlank()) {
@@ -78,10 +78,10 @@ public class ReclamationService {
         r.setStatut(references.parLibelle(StatutReclamation.class, StatutReclamation.OUVERTE));
 
         int aRetourner = 0;
-        if (Reclamation.MAUVAISE_QUALITE.equals(f.getCause())) {
+        if (Reclamation.CAUSES_AVEC_RETOUR.contains(f.getCause())) {
             aRetourner = f.getQuantiteConcernee() == null ? 0 : f.getQuantiteConcernee();
             if (aRetourner < 1 || aRetourner > ligne.getQuantiteRecue()) {
-                throw new RegleMetierException("Indiquez la quantité de mauvaise qualité à renvoyer (entre 1 et "
+                throw new RegleMetierException("Indiquez la quantité défectueuse à renvoyer (entre 1 et "
                         + ligne.getQuantiteRecue() + ", les quantités déjà acceptées en stock)");
             }
             r.setQuantiteConcernee(aRetourner);

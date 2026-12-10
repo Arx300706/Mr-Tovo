@@ -16,6 +16,7 @@
                 </p>
             </div>
             <div class="actions">
+                <span class="doux" th:text="${bc.libelleConfirmation}" th:classappend="${bc.confirmationFournisseur == 'REFUSEE'} ? 'hors-seuil'"></span>
                 <a class="bouton" th:if="${peutRecevoir}" th:href="@{/achat/commandes/{id}/reception(id=${bc.id})}">Réceptionner</a>
                 <span th:replace="~{fragments/layout :: statut(${bc.statut.libelle})}"></span>
             </div>
@@ -77,13 +78,18 @@
                                         <label>Cause</label>
                                         <select name="cause" required>
                                             <option value="">Choisir…</option>
-                                            <option value="MAUVAISE_QUALITE">Mauvaise qualité (déclenche un bon de retour)</option>
+                                            <option value="DETERIORATION">Détérioration (bon de retour)</option>
+                                            <option value="MAUVAISE_QUALITE">Mauvaise qualité (bon de retour)</option>
+                                            <option value="DEFAUT_FONCTIONNEMENT">Défaut de fonctionnement (bon de retour)</option>
+                                            <option value="NON_CONFORMITE">Non-conformité</option>
+                                            <option value="QUANTITE_MANQUANTE">Quantité manquante</option>
                                             <option value="RETARD_LIVRAISON">Retard de livraison</option>
                                             <option value="ANOMALIE">Anomalie</option>
+                                            <option value="AUTRE">Autre problème</option>
                                         </select>
                                     </div>
                                     <div class="champ">
-                                        <label>Quantité à renvoyer <span class="facultatif">(mauvaise qualité, max <span th:text="${l.quantiteRecue}"></span>)</span></label>
+                                        <label>Quantité à renvoyer <span class="facultatif">(détérioration, mauvaise qualité, défaut : max <span th:text="${l.quantiteRecue}"></span>)</span></label>
                                         <input type="number" name="quantiteConcernee" min="1" th:max="${l.quantiteRecue}">
                                     </div>
                                 </div>
@@ -146,6 +152,10 @@
                         <span th:replace="~{fragments/layout :: statut(${r.statut.libelle})}"></span>
                         <div class="texte-long" th:text="${r.description}"></div>
                         <div class="doux" th:text="${r.libelleEmail} + ' — par ' + ${r.auteur.nomComplet} + ' le ' + ${#temporals.format(r.dateCreation, 'dd/MM/yyyy HH:mm')}"></div>
+                        <div th:if="${r.estRepondue()}" class="texte-long">
+                            <strong th:text="'Réponse du fournisseur : ' + ${r.libelleSolution}"></strong> —
+                            <span th:text="${r.reponseFournisseur}"></span>
+                        </div>
                         <div th:if="${r.resolution}" class="doux" th:text="'Résolution : ' + ${r.resolution}"></div>
                         <form th:if="${r.estOuverte() and utilisateur.aRole('ACHAT')}" method="post" class="actions"
                               th:action="@{/achat/reclamations/{id}/resoudre(id=${r.id})}">
@@ -166,6 +176,15 @@
                         <span th:replace="~{fragments/layout :: montant(${facture.montant})}"></span>
                         <span th:replace="~{fragments/layout :: statut(${facture.statut.libelle})}"></span>
                     </p>
+                    <p th:if="${facture != null and facture.montantAvoir.signum() > 0}">
+                        Avoir <strong th:text="${facture.numeroAvoir}"></strong> :
+                        <span th:replace="~{fragments/layout :: montant(${facture.montantAvoir})}"></span> —
+                        net à payer <span th:replace="~{fragments/layout :: montant(${facture.montantNet()})}"></span>
+                    </p>
+                    <p th:if="${facture != null and not #lists.isEmpty(facture.paiements)}">
+                        <span th:each="p : ${facture.paiements}" th:text="${#temporals.format(p.datePaiement, 'dd/MM/yyyy')} + ' : ' + ${#numbers.formatDecimal(p.montant, 1, 'WHITESPACE', 0, 'POINT')} + ' Ar (' + ${p.libelleMode} + ')' + (${p.reference} != null ? ' réf. ' + ${p.reference} : '') + ' ; '"></span>
+                        Reste dû : <span th:replace="~{fragments/layout :: montant(${facture.resteDu()})}"></span>
+                    </p>
                     <div class="controle" th:each="c : ${controles}" th:classappend="${c.ok()} ? 'ok' : 'ko'">
                         <span class="signe" th:text="${c.ok()} ? '✔' : '✘'"></span>
                         <span><strong th:text="${c.libelle()}"></strong> <span class="doux" th:text="'— ' + ${c.detail()}"></span></span>
@@ -176,14 +195,22 @@
                             <input th:replace="~{fragments/layout :: csrf}">
                             <button type="submit" class="bouton secondaire petit">Relancer le contrôle</button>
                         </form>
-                        <form th:if="${utilisateur.aRole('FINANCE')}" th:action="@{/finance/achats/factures/{id}/payer(id=${facture.id})}" method="post"
-                              data-confirmer="Payer cette facture ?">
-                            <input th:replace="~{fragments/layout :: csrf}">
-                            <button type="submit" class="bouton succes petit">Payer la facture</button>
-                        </form>
                     </div>
+                    <div th:if="${facture != null and !facture.statutEst('payee') and utilisateur.aRole('FINANCE')}" style="margin-top:.8rem">
+                        <div th:replace="~{fragments/achat :: paiement(${facture}, ${bc.id})}"></div>
+                    </div>
+                    <form th:if="${facture != null and !facture.reglementCommence() and utilisateur.aRole('ACHAT')}" method="post"
+                          th:action="@{/achat/factures/{id}/avoir(id=${facture.id})}" style="margin-top:1rem">
+                        <h3>Avoir du fournisseur <span class="facultatif">(déduit du montant dû)</span></h3>
+                        <input th:replace="~{fragments/layout :: csrf}">
+                        <div class="ligne">
+                            <div class="champ"><label>N° d'avoir</label><input type="text" name="numeroAvoir" required></div>
+                            <div class="champ"><label>Montant (Ar)</label><input type="number" name="montantAvoir" min="1" step="any" required></div>
+                        </div>
+                        <button type="submit" class="bouton petit secondaire">Enregistrer l'avoir</button>
+                    </form>
 
-                    <form th:if="${utilisateur.aRole('ACHAT') and (facture == null or !facture.statutEst('payee'))}" th:object="${formFacture}"
+                    <form th:if="${utilisateur.aRole('ACHAT') and (facture == null or !facture.reglementCommence())}" th:object="${formFacture}"
                           th:action="@{/achat/commandes/{id}/facture(id=${bc.id})}" method="post" style="margin-top:1rem">
                         <h3 th:text="${facture == null ? 'Enregistrer la facture du fournisseur' : 'Corriger la facture'}"></h3>
                         <input th:replace="~{fragments/layout :: csrf}">

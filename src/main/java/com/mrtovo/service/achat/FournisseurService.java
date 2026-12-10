@@ -17,6 +17,7 @@ import java.util.List;
 public class FournisseurService {
 
     private final FournisseurRepository repository;
+    private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     @Transactional(readOnly = true)
     public List<Fournisseur> lister() {
@@ -33,6 +34,15 @@ public class FournisseurService {
         fournisseur.setEmail(vide(f.getEmail()));
         fournisseur.setTelephone(vide(f.getTelephone()));
         fournisseur.setAdresse(vide(f.getAdresse()));
+        if (vide(f.getMotDePasse()) != null) {
+            if (fournisseur.getEmail() == null) {
+                throw new RegleMetierException("Un accès à l'espace fournisseur demande une adresse e-mail (c'est l'identifiant de connexion)");
+            }
+            if (repository.findByEmailIgnoreCase(fournisseur.getEmail()).isPresent()) {
+                throw new RegleMetierException("Cette adresse e-mail est déjà utilisée par un autre fournisseur");
+            }
+            fournisseur.setMotDePasse(passwordEncoder.encode(f.getMotDePasse().trim()));
+        }
         return repository.save(fournisseur);
     }
 

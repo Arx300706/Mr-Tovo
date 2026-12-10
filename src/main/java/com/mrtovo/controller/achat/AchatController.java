@@ -127,9 +127,11 @@ public class AchatController {
         model.addAttribute("reclamations", reclamationService.parBonCommande(id));
         model.addAttribute("facture", facture);
         model.addAttribute("controles", factureService.controler(bc, facture));
-        model.addAttribute("peutRecevoir", u.aRole(Roles.ACHAT)
+        model.addAttribute("peutRecevoir", u.aRole(Roles.MAGASINIER)
                 && (bc.statutEst(StatutBonCommande.EMIS) || bc.statutEst(StatutBonCommande.PARTIELLEMENT_RECU)));
         model.addAttribute("historique", traceService.historique(HistoriqueStatut.BON_COMMANDE, id));
+        model.addAttribute("causes", com.mrtovo.entity.achat.Reclamation.CAUSES);
+        model.addAttribute("modesPaiement", com.mrtovo.entity.achat.PaiementFacture.MODES);
         if (facture != null) {
             model.addAttribute("historiqueFacture", traceService.historique(HistoriqueStatut.FACTURE, facture.getId()));
         }
@@ -182,6 +184,15 @@ public class AchatController {
         var f = factureService.enregistrer(id, form, u);
         redirect.addFlashAttribute("succes", "Facture enregistrée : statut « " + f.getStatut().getLibelle() + " ».");
         return "redirect:/achats/commandes/" + id;
+    }
+
+    @PostMapping("/achat/factures/{id}/avoir")
+    public String avoir(@PathVariable Integer id, @RequestParam(required = false) String numeroAvoir,
+                        @RequestParam(required = false) java.math.BigDecimal montantAvoir,
+                        @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        factureService.enregistrerAvoir(id, numeroAvoir, montantAvoir, u);
+        redirect.addFlashAttribute("succes", "Avoir enregistré : il est déduit du montant dû.");
+        return "redirect:/achats/commandes/" + factureService.trouver(id).getBonCommande().getId();
     }
 
     @PostMapping("/achat/factures/{id}/recontroler")

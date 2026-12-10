@@ -9,5 +9,7 @@ public interface DemandeCotationRepository extends JpaRepository<DemandeCotation
 
     List<DemandeCotation> findByDemandeIdOrderByDateEnvoiAscIdAsc(Integer idDemande);
 
+    List<DemandeCotation> findByFournisseurIdOrderByDateEnvoiDesc(Integer idFournisseur);
+
     boolean existsByDemandeIdAndFournisseurId(Integer idDemande, Integer idFournisseur);
 }

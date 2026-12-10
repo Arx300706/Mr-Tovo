@@ -14,6 +14,7 @@ public class StatutFacture {
     public static final String CONFORME = "conforme";
     public static final String NON_CONFORME = "non conforme";
     public static final String PAYEE = "payee";
+    public static final String PARTIELLEMENT_PAYEE = "partiellement payee";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

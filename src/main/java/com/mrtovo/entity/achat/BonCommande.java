@@ -50,6 +50,26 @@ public class BonCommande {
 
     private LocalDate dateLivraisonPrevue;
 
+    public static final String EN_ATTENTE = "EN_ATTENTE";
+    public static final String CONFIRMEE = "CONFIRMEE";
+    public static final String REFUSEE = "REFUSEE";
+
+    /** Réponse du fournisseur au bon de commande : EN_ATTENTE, CONFIRMEE ou REFUSEE. */
+    private String confirmationFournisseur = EN_ATTENTE;
+
+    @Column(columnDefinition = "text")
+    private String motifRefus;
+
+    private LocalDateTime dateConfirmation;
+
+    public String getLibelleConfirmation() {
+        return switch (confirmationFournisseur == null ? EN_ATTENTE : confirmationFournisseur) {
+            case CONFIRMEE -> "Confirmée par le fournisseur";
+            case REFUSEE -> "Refusée par le fournisseur";
+            default -> "En attente de confirmation du fournisseur";
+        };
+    }
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime dateEmission;

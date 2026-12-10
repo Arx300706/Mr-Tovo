@@ -24,4 +24,7 @@ public class Fournisseur {
     private String adresse;
 
     private boolean estActif = true;
+
+    /** Mot de passe (BCrypt) de l'espace fournisseur ; l'identifiant de connexion est l'e-mail. */
+    private String motDePasse;
 }

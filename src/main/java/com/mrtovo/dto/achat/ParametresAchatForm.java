@@ -42,4 +42,19 @@ public class ParametresAchatForm {
     private String priorite3;
 
     private boolean blocagePaiementReclamation;
+
+    @NotNull(message = "Indiquez la pondération du prix")
+    @Min(value = 0, message = "Entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Entre 0 et 100")
+    private Integer poidsPrix;
+
+    @NotNull(message = "Indiquez la pondération de la livraison")
+    @Min(value = 0, message = "Entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Entre 0 et 100")
+    private Integer poidsLivraison;
+
+    @NotNull(message = "Indiquez la pondération du paiement")
+    @Min(value = 0, message = "Entre 0 et 100")
+    @jakarta.validation.constraints.Max(value = 100, message = "Entre 0 et 100")
+    private Integer poidsPaiement;
 }

@@ -16,6 +16,11 @@ public final class Roles {
     /** Manager du département Finance : valide les achats au-dessus du seuil et règle les paramètres. */
     public static final String DAF = "DAF";
 
+    /** Poste « magasinier » : seul à enregistrer les réceptions (BR / BL) et les mouvements physiques. */
+    public static final String MAGASINIER = "MAGASINIER";
+    /** Fournisseur connecté à son espace : ne voit que ses propres consultations, commandes et réclamations. */
+    public static final String FOURNISSEUR = "FOURNISSEUR";
+
     private Roles() {
     }
 }

@@ -46,6 +46,9 @@ public class OffreFournisseur {
     /** Comment le fournisseur a répondu : EMAIL, PAPIER ou AUTRE. */
     private String canalReponse = "AUTRE";
 
+    /** Durée de validité de la proforma, en jours (facultatif). */
+    private Integer validiteJours;
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime dateSaisie;
@@ -54,6 +57,7 @@ public class OffreFournisseur {
         return switch (canalReponse == null ? "AUTRE" : canalReponse) {
             case "EMAIL" -> "E-mail";
             case "PAPIER" -> "Papier";
+            case "PORTAIL" -> "Espace fournisseur";
             default -> "Autre";
         };
     }

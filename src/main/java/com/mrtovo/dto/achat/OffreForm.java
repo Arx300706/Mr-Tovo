@@ -23,5 +23,8 @@ public class OffreForm {
     /** Canal par lequel la proforma est arrivée : EMAIL, PAPIER ou AUTRE. */
     private String canalReponse = "AUTRE";
 
+    /** Durée de validité de la proforma en jours (facultatif). */
+    private Integer validiteJours;
+
     private Map<Integer, BigDecimal> prix = new HashMap<>();
 }

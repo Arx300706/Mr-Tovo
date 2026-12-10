@@ -80,6 +80,44 @@ public class DemandeAchatController {
         }
     }
 
+    // ---------------------------------------------------------------- Correction demandée par le supérieur
+
+    @GetMapping("/espace/achats/{id}/corriger")
+    public String formulaireCorrection(@PathVariable Integer id, @AuthenticationPrincipal UtilisateurConnecte u, Model model) {
+        DemandeAchat d = demandeService.trouver(id);
+        if (!demandeService.peutCorriger(d, u)) {
+            throw new RegleMetierException("Cette demande n'est pas à corriger");
+        }
+        DemandeAchatForm form = new DemandeAchatForm();
+        form.setTypeAchat(d.getTypeAchat());
+        form.setObjet(d.getObjet());
+        form.setMotif(d.getMotif());
+        form.setDateSouhaitee(d.getDateSouhaitee());
+        for (int i = 0; i < d.getLignes().size() && i < form.getLignes().size(); i++) {
+            form.getLignes().get(i).setIdArticle(d.getLignes().get(i).getArticle().getId());
+            form.getLignes().get(i).setQuantite(d.getLignes().get(i).getQuantiteDemandee());
+        }
+        model.addAttribute("actionForm", "/espace/achats/" + id + "/corriger");
+        model.addAttribute("commentaireCorrection", d.getCommentaireCorrection());
+        return afficherFormulaire(form, u, model);
+    }
+
+    @PostMapping("/espace/achats/{id}/corriger")
+    public String corriger(@PathVariable Integer id, @ModelAttribute("form") DemandeAchatForm form,
+                           @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        demandeService.corriger(id, form, u);
+        redirect.addFlashAttribute("succes", "Demande corrigée et soumise de nouveau à votre supérieur.");
+        return "redirect:/achats/demandes/" + id;
+    }
+
+    @PostMapping("/manager/achats/{id}/corriger")
+    public String demanderCorrection(@PathVariable Integer id, @RequestParam(required = false) String commentaire,
+                                     @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        demandeService.demanderCorrection(id, commentaire, u);
+        redirect.addFlashAttribute("succes", "La demande est renvoyée au demandeur pour correction.");
+        return "redirect:/manager/achats";
+    }
+
     private String afficherFormulaire(DemandeAchatForm form, UtilisateurConnecte u, Model model) {
         model.addAttribute("form", form);
         model.addAttribute("articles", stockService.articles());
@@ -111,6 +149,7 @@ public class DemandeAchatController {
         model.addAttribute("peutValiderFinance", demandeService.peutValiderFinance(d, u));
         model.addAttribute("peutValiderDirection", d.statutEst(StatutDemandeAchat.A_VALIDER_DIRECTION) && u.aRole(Roles.DIRECTEUR));
         model.addAttribute("peutRefuser", demandeService.peutRefuser(d, u));
+        model.addAttribute("peutCorriger", demandeService.peutCorriger(d, u));
         model.addAttribute("peutControlerStock", u.aRole(Roles.ACHAT) && d.statutEst(StatutDemandeAchat.VALIDEE_SUPERIEUR));
         model.addAttribute("consultation", consultation);
         model.addAttribute("offres", consultationService.comparer(id));
@@ -243,6 +282,14 @@ public class DemandeAchatController {
         model.addAttribute("demandes", demandeService.aValiderParDirection());
         model.addAttribute("vueMontant", true);
         return "achat/demande/liste";
+    }
+
+    @PostMapping("/directeur/achats/{id}/nouvelle-consultation")
+    public String nouvelleConsultation(@PathVariable Integer id, @RequestParam(required = false) String commentaire,
+                                       @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        demandeService.rejeterConsultation(id, commentaire, u);
+        redirect.addFlashAttribute("succes", "Consultation rejetée : le service achats est invité à relancer la consultation.");
+        return "redirect:/achats/demandes/" + id;
     }
 
     @PostMapping("/directeur/achats/{id}/valider")

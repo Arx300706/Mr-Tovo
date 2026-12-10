@@ -19,6 +19,7 @@ public class StatutDemandeAchat {
     public static final String A_VALIDER_DIRECTION = "a valider direction";
     public static final String COMMANDEE = "commandee";
     public static final String REFUSEE = "refusee";
+    public static final String A_CORRIGER = "a corriger";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

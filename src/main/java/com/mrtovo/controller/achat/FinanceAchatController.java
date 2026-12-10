@@ -1,5 +1,6 @@
 package com.mrtovo.controller.achat;
 
+import com.mrtovo.dto.achat.PaiementForm;
 import com.mrtovo.dto.achat.ParametresAchatForm;
 import com.mrtovo.exception.RegleMetierException;
 import com.mrtovo.security.Roles;
@@ -30,10 +31,14 @@ public class FinanceAchatController {
     }
 
     @PostMapping("/finance/achats/factures/{id}/payer")
-    public String payer(@PathVariable Integer id, @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
-        factureService.payer(id, u);
-        redirect.addFlashAttribute("succes", "Facture payée.");
-        return "redirect:/finance/achats/factures";
+    public String payer(@PathVariable Integer id, @ModelAttribute PaiementForm form,
+                        @RequestParam(required = false) Integer retour,
+                        @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        factureService.payer(id, form, u);
+        var f = factureService.trouver(id);
+        redirect.addFlashAttribute("succes", f.getStatut().getLibelle().equals("payee") ? "Facture soldée."
+                : "Paiement enregistré : reste " + f.resteDu().toPlainString() + " Ar à payer.");
+        return retour != null ? "redirect:/achats/commandes/" + retour : "redirect:/finance/achats/factures";
     }
 
     @PostMapping("/finance/achats/factures/{id}/recontroler")

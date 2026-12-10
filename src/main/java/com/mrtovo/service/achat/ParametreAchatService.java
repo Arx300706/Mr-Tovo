@@ -29,7 +29,10 @@ public class ParametreAchatService {
             ParametreAchat.ECART_LIVRAISON_JOURS, "3",
             ParametreAchat.ECART_PAIEMENT_JOURS, "7",
             ParametreAchat.ORDRE_PRIORITE, "PRIX,LIVRAISON,PAIEMENT",
-            ParametreAchat.BLOCAGE_PAIEMENT_RECLAMATION, "true");
+            ParametreAchat.BLOCAGE_PAIEMENT_RECLAMATION, "true",
+            ParametreAchat.POIDS_PRIX, "50",
+            ParametreAchat.POIDS_LIVRAISON, "30",
+            ParametreAchat.POIDS_PAIEMENT, "20");
 
     private final ParametreAchatRepository repository;
 
@@ -47,6 +50,12 @@ public class ParametreAchatService {
 
     public boolean blocagePaiementReclamation() {
         return Boolean.parseBoolean(valeur(ParametreAchat.BLOCAGE_PAIEMENT_RECLAMATION));
+    }
+
+    public SelectionFournisseur.Poids poids() {
+        return new SelectionFournisseur.Poids(Integer.parseInt(valeur(ParametreAchat.POIDS_PRIX)),
+                Integer.parseInt(valeur(ParametreAchat.POIDS_LIVRAISON)),
+                Integer.parseInt(valeur(ParametreAchat.POIDS_PAIEMENT)));
     }
 
     public List<String> ordrePriorite() {
@@ -77,6 +86,9 @@ public class ParametreAchatService {
         f.setPriorite2(ordre.get(1));
         f.setPriorite3(ordre.get(2));
         f.setBlocagePaiementReclamation(blocagePaiementReclamation());
+        f.setPoidsPrix(poids().prix());
+        f.setPoidsLivraison(poids().livraison());
+        f.setPoidsPaiement(poids().paiement());
         return f;
     }
 
@@ -90,6 +102,12 @@ public class ParametreAchatService {
         if (priorites.size() != 3 || !priorites.containsAll(SelectionFournisseur.ORDRE_PAR_DEFAUT)) {
             throw new RegleMetierException("L'ordre de priorité doit contenir une seule fois chaque critère : prix, livraison, paiement");
         }
+        if (f.getPoidsPrix() + f.getPoidsLivraison() + f.getPoidsPaiement() != 100) {
+            throw new RegleMetierException("Les trois pondérations du score doivent faire 100 % au total");
+        }
+        ecrire(ParametreAchat.POIDS_PRIX, String.valueOf(f.getPoidsPrix()));
+        ecrire(ParametreAchat.POIDS_LIVRAISON, String.valueOf(f.getPoidsLivraison()));
+        ecrire(ParametreAchat.POIDS_PAIEMENT, String.valueOf(f.getPoidsPaiement()));
         ecrire(ParametreAchat.SEUIL_VALIDATION, f.getSeuilValidation().stripTrailingZeros().toPlainString());
         ecrire(ParametreAchat.NB_MIN_FOURNISSEURS, String.valueOf(f.getNbMinFournisseurs()));
         ecrire(ParametreAchat.ECART_PRIX_PCT, f.getEcartPrixPct().stripTrailingZeros().toPlainString());

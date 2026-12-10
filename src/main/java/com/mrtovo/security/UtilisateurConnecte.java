@@ -16,7 +16,7 @@ import java.util.Set;
 @Getter
 public class UtilisateurConnecte implements UserDetails {
 
-    public enum Type { EMPLOYE, CANDIDAT }
+    public enum Type { EMPLOYE, CANDIDAT, FOURNISSEUR }
 
     private final Type type;
     private final Integer id;
@@ -44,6 +44,10 @@ public class UtilisateurConnecte implements UserDetails {
 
     public boolean estCandidat() {
         return type == Type.CANDIDAT;
+    }
+
+    public boolean estFournisseur() {
+        return type == Type.FOURNISSEUR;
     }
 
     public boolean estEmploye() {

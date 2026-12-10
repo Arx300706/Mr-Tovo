@@ -869,3 +869,80 @@ SELECT * FROM (VALUES
     ('Mobilier Pro', 'commande@mobilierpro.example.mg', '+261 20 22 000 05', 'Toamasina')
 ) AS v (nom, email, telephone, adresse)
 WHERE NOT EXISTS (SELECT 1 FROM fournisseur);
+-- =================================================================
+-- 8. ÉVOLUTION : espace fournisseur, magasinier, correction de demande,
+--    score multicritère, confirmation de commande, réponse aux réclamations,
+--    avoirs et paiements partiels
+-- =================================================================
+
+-- 8.1 Magasinier : seul rôle autorisé à enregistrer une réception (BR / BL)
+ALTER TABLE poste ADD COLUMN IF NOT EXISTS est_magasinier BOOLEAN NOT NULL DEFAULT FALSE;
+UPDATE poste SET est_magasinier = TRUE WHERE libelle = 'Magasinier réceptionnaire' AND NOT est_magasinier;
+
+-- 8.2 Espace fournisseur : le fournisseur se connecte avec son e-mail et son mot de passe (démo : 1234)
+ALTER TABLE fournisseur ADD COLUMN IF NOT EXISTS mot_de_passe VARCHAR(100);
+UPDATE fournisseur SET mot_de_passe = '$2a$10$MXtT2ytIiLunRC7.cXWG4eb3XNCy/5WWlA8oLrq8zIHBRvEbFLL/i'
+WHERE mot_de_passe IS NULL AND email IS NOT NULL;
+
+-- 8.3 Nouveaux statuts
+INSERT INTO statut_demande_achat (libelle) VALUES ('a corriger') ON CONFLICT (libelle) DO NOTHING;
+INSERT INTO statut_facture (libelle) VALUES ('partiellement payee') ON CONFLICT (libelle) DO NOTHING;
+
+-- 8.4 Demande : commentaire de correction et photographie de l'analyse comparative (audit)
+ALTER TABLE demande_achat ADD COLUMN IF NOT EXISTS commentaire_correction TEXT;
+ALTER TABLE demande_achat ADD COLUMN IF NOT EXISTS analyse_snapshot TEXT;
+
+-- 8.5 Score multicritère : pondérations (somme = 100)
+INSERT INTO parametre_achat (cle, valeur, description) VALUES
+    ('poids_prix', '50', 'Pondération du prix dans le score multicritère (%)'),
+    ('poids_livraison', '30', 'Pondération du délai de livraison dans le score multicritère (%)'),
+    ('poids_paiement', '20', 'Pondération du délai de paiement dans le score multicritère (%)')
+ON CONFLICT (cle) DO NOTHING;
+
+-- 8.6 Offre déposée par le fournisseur lui-même (canal PORTAIL)
+ALTER TABLE offre_fournisseur DROP CONSTRAINT IF EXISTS offre_fournisseur_canal_reponse_check;
+ALTER TABLE offre_fournisseur ADD CONSTRAINT offre_fournisseur_canal_reponse_check
+    CHECK (canal_reponse IN ('EMAIL', 'PAPIER', 'AUTRE', 'PORTAIL'));
+ALTER TABLE offre_fournisseur ADD COLUMN IF NOT EXISTS validite_jours INT CHECK (validite_jours IS NULL OR validite_jours > 0);
+
+-- 8.7 Confirmation du bon de commande par le fournisseur
+ALTER TABLE bon_commande ADD COLUMN IF NOT EXISTS confirmation_fournisseur VARCHAR(12) NOT NULL DEFAULT 'EN_ATTENTE';
+ALTER TABLE bon_commande DROP CONSTRAINT IF EXISTS bon_commande_confirmation_check;
+ALTER TABLE bon_commande ADD CONSTRAINT bon_commande_confirmation_check
+    CHECK (confirmation_fournisseur IN ('EN_ATTENTE', 'CONFIRMEE', 'REFUSEE'));
+ALTER TABLE bon_commande ADD COLUMN IF NOT EXISTS motif_refus TEXT;
+ALTER TABLE bon_commande ADD COLUMN IF NOT EXISTS date_confirmation TIMESTAMP;
+
+-- 8.8 Réclamations : types complémentaires et réponse du fournisseur
+ALTER TABLE reclamation ALTER COLUMN cause TYPE VARCHAR(30);
+ALTER TABLE reclamation DROP CONSTRAINT IF EXISTS reclamation_cause_check;
+ALTER TABLE reclamation ADD CONSTRAINT reclamation_cause_check CHECK (cause IN
+    ('MAUVAISE_QUALITE', 'RETARD_LIVRAISON', 'ANOMALIE', 'DETERIORATION', 'NON_CONFORMITE',
+     'QUANTITE_MANQUANTE', 'DEFAUT_FONCTIONNEMENT', 'AUTRE'));
+ALTER TABLE reclamation ADD COLUMN IF NOT EXISTS reponse_fournisseur TEXT;
+ALTER TABLE reclamation ADD COLUMN IF NOT EXISTS solution_fournisseur VARCHAR(20);
+ALTER TABLE reclamation DROP CONSTRAINT IF EXISTS reclamation_solution_check;
+ALTER TABLE reclamation ADD CONSTRAINT reclamation_solution_check
+    CHECK (solution_fournisseur IS NULL OR solution_fournisseur IN ('REMPLACEMENT', 'AVOIR', 'REPARATION', 'REFUS', 'AUTRE'));
+ALTER TABLE reclamation ADD COLUMN IF NOT EXISTS date_reponse TIMESTAMP;
+
+-- 8.9 Facture : avoir du fournisseur (déduit du montant dû) et paiements partiels
+ALTER TABLE facture ADD COLUMN IF NOT EXISTS numero_avoir VARCHAR(60);
+ALTER TABLE facture ADD COLUMN IF NOT EXISTS montant_avoir NUMERIC(15, 2) NOT NULL DEFAULT 0 CHECK (montant_avoir >= 0);
+
+CREATE TABLE IF NOT EXISTS paiement_facture (
+    id_paiement_facture SERIAL PRIMARY KEY,
+    id_facture          INT NOT NULL REFERENCES facture (id_facture),
+    montant             NUMERIC(15, 2) NOT NULL CHECK (montant > 0),
+    date_paiement       DATE NOT NULL,
+    mode_paiement       VARCHAR(15) NOT NULL CHECK (mode_paiement IN ('VIREMENT', 'CHEQUE', 'ESPECES', 'MOBILE_MONEY', 'AUTRE')),
+    reference           VARCHAR(100),
+    auteur              VARCHAR(150),
+    date_saisie         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+-- Factures déjà payées avant cette évolution : un paiement soldé équivalent
+INSERT INTO paiement_facture (id_facture, montant, date_paiement, mode_paiement, reference, auteur)
+SELECT f.id_facture, f.montant, COALESCE(f.date_paiement::date, CURRENT_DATE), 'AUTRE', 'Repris avant l''évolution', 'Système'
+FROM facture f JOIN statut_facture s ON s.id_statut_facture = f.id_statut_facture
+WHERE s.libelle = 'payee' AND NOT EXISTS (SELECT 1 FROM paiement_facture p WHERE p.id_facture = f.id_facture);
+

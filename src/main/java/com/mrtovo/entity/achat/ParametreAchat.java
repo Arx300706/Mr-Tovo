@@ -19,6 +19,10 @@ public class ParametreAchat {
     public static final String ORDRE_PRIORITE = "ordre_priorite";
     public static final String BLOCAGE_PAIEMENT_RECLAMATION = "blocage_paiement_reclamation";
 
+    public static final String POIDS_PRIX = "poids_prix";
+    public static final String POIDS_LIVRAISON = "poids_livraison";
+    public static final String POIDS_PAIEMENT = "poids_paiement";
+
     @Id
     private String cle;
 

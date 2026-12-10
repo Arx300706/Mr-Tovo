@@ -61,6 +61,12 @@
                     <input type="text" th:field="*{adresse}">
                     <div class="erreur-champ" th:errors="*{adresse}"></div>
                 </div>
+                <div class="champ">
+                    <label for="motDePasse">Mot de passe de l'espace fournisseur <span class="facultatif">(facultatif)</span></label>
+                    <input type="password" th:field="*{motDePasse}" autocomplete="new-password">
+                    <div class="aide">Avec ce mot de passe, le fournisseur se connecte avec son e-mail et dépose lui-même ses proformas.</div>
+                    <div class="erreur-champ" th:errors="*{motDePasse}"></div>
+                </div>
             </div>
             <button type="submit" class="bouton">Ajouter le fournisseur</button>
         </form>

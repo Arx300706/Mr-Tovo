@@ -4,7 +4,9 @@ import com.mrtovo.entity.Compte;
 import com.mrtovo.entity.Departement;
 import com.mrtovo.entity.Employe;
 import com.mrtovo.entity.Poste;
+import com.mrtovo.entity.achat.Fournisseur;
 import com.mrtovo.repository.CompteRepository;
+import com.mrtovo.repository.achat.FournisseurRepository;
 import com.mrtovo.repository.EmployeRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -25,15 +27,22 @@ public class UtilisateurDetailsService implements UserDetailsService {
 
     private final EmployeRepository employeRepository;
     private final CompteRepository compteRepository;
+    private final FournisseurRepository fournisseurRepository;
 
     @Override
     @Transactional(readOnly = true)
     public UtilisateurConnecte loadUserByUsername(String identifiant) {
         String valeur = identifiant == null ? "" : identifiant.trim();
         if (valeur.contains("@")) {
-            Compte compte = compteRepository.findByEmailIgnoreCase(valeur)
+            var compte = compteRepository.findByEmailIgnoreCase(valeur);
+            if (compte.isPresent()) {
+                return pourCandidat(compte.get());
+            }
+            // Pas de compte candidat : c'est peut-être un fournisseur (espace fournisseur)
+            Fournisseur fournisseur = fournisseurRepository.findByEmailIgnoreCase(valeur)
+                    .filter(f -> f.isEstActif() && f.getMotDePasse() != null)
                     .orElseThrow(() -> new UsernameNotFoundException("Compte inconnu"));
-            return pourCandidat(compte);
+            return pourFournisseur(fournisseur);
         }
         Employe employe = employeRepository.findByMatricule(valeur.toUpperCase())
                 .orElseThrow(() -> new UsernameNotFoundException("Matricule inconnu"));
@@ -45,6 +54,11 @@ public class UtilisateurDetailsService implements UserDetailsService {
                 compte.getMotDePasse(), compte.getNomComplet(), null, null, null, Set.of(Roles.CANDIDAT));
     }
 
+    private UtilisateurConnecte pourFournisseur(Fournisseur f) {
+        return new UtilisateurConnecte(UtilisateurConnecte.Type.FOURNISSEUR, f.getId(), f.getEmail(),
+                f.getMotDePasse(), f.getNom(), null, null, "Fournisseur", Set.of(Roles.FOURNISSEUR));
+    }
+
     private UtilisateurConnecte pourEmploye(Employe employe) {
         Set<String> roles = new HashSet<>();
         roles.add(Roles.EMPLOYE);
@@ -54,7 +68,7 @@ public class UtilisateurDetailsService implements UserDetailsService {
             if (poste.isEstDirecteur()) {
                 // Le directeur peut tout voir et tout faire
                 roles.addAll(Set.of(Roles.DIRECTEUR, Roles.MANAGER, Roles.RH, Roles.FINANCE,
-                        Roles.ACHAT, Roles.CHEF_COMPTABLE, Roles.DAF));
+                        Roles.ACHAT, Roles.CHEF_COMPTABLE, Roles.DAF, Roles.MAGASINIER));
             }
             if (poste.isEstManager()) {
                 roles.add(Roles.MANAGER);
@@ -67,6 +81,9 @@ public class UtilisateurDetailsService implements UserDetailsService {
                 if (poste.isEstManager()) {
                     roles.add(Roles.DAF);
                 }
+            }
+            if (poste.isEstMagasinier()) {
+                roles.add(Roles.MAGASINIER);
             }
             if (poste.isEstChefComptable()) {
                 roles.add(Roles.CHEF_COMPTABLE);

@@ -55,6 +55,28 @@
             </fieldset>
 
             <fieldset th:disabled="${!peutModifier}">
+                <legend>Score multicritère (aide à la décision, total = 100 %)</legend>
+                <div class="ligne">
+                    <div class="champ">
+                        <label for="poidsPrix">Pondération du prix (%)</label>
+                        <input type="number" min="0" max="100" th:field="*{poidsPrix}">
+                        <div class="erreur-champ" th:errors="*{poidsPrix}"></div>
+                    </div>
+                    <div class="champ">
+                        <label for="poidsLivraison">Pondération de la livraison (%)</label>
+                        <input type="number" min="0" max="100" th:field="*{poidsLivraison}">
+                        <div class="erreur-champ" th:errors="*{poidsLivraison}"></div>
+                    </div>
+                    <div class="champ">
+                        <label for="poidsPaiement">Pondération du paiement (%)</label>
+                        <input type="number" min="0" max="100" th:field="*{poidsPaiement}">
+                        <div class="erreur-champ" th:errors="*{poidsPaiement}"></div>
+                    </div>
+                </div>
+                <div class="aide">Note prix = meilleur montant ÷ montant · note livraison = meilleur délai ÷ délai · note paiement = délai ÷ plus long délai. Le score est une recommandation, pas une décision.</div>
+            </fieldset>
+
+            <fieldset th:disabled="${!peutModifier}">
                 <legend>Ordre de priorité des critères</legend>
                 <div class="ligne">
                     <div class="champ" th:each="n : ${#numbers.sequence(1, 3)}">

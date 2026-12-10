@@ -21,4 +21,7 @@ public class FournisseurForm {
 
     @Size(max = 255, message = "255 caractères au maximum")
     private String adresse;
+
+    @jakarta.validation.constraints.Pattern(regexp = "^$|.{4,60}", message = "4 à 60 caractères")
+    private String motDePasse;
 }

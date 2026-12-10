@@ -3,7 +3,9 @@ package com.mrtovo.service.achat;
 import com.mrtovo.dto.achat.FactureForm;
 import com.mrtovo.entity.HistoriqueStatut;
 import com.mrtovo.entity.achat.BonCommande;
+import com.mrtovo.dto.achat.PaiementForm;
 import com.mrtovo.entity.achat.Facture;
+import com.mrtovo.entity.achat.PaiementFacture;
 import com.mrtovo.entity.reference.StatutBonCommande;
 import com.mrtovo.entity.reference.StatutFacture;
 import com.mrtovo.entity.reference.StatutReclamation;
@@ -78,8 +80,8 @@ public class FactureService {
             facture = new Facture();
             facture.setBonCommande(bc);
             facture.setStatut(references.parLibelle(StatutFacture.class, StatutFacture.ENREGISTREE));
-        } else if (facture.statutEst(StatutFacture.PAYEE)) {
-            throw new RegleMetierException("La facture est déjà payée");
+        } else if (facture.reglementCommence()) {
+            throw new RegleMetierException("Le règlement de la facture est commencé : elle ne peut plus être modifiée");
         } else {
             ancien = facture.getStatut().getLibelle();
         }
@@ -96,40 +98,91 @@ public class FactureService {
     /** Relance le contrôle (par exemple après une réception ou la clôture d'une réclamation). */
     public void recontroler(Integer idFacture, UtilisateurConnecte u) {
         Facture f = trouver(idFacture);
-        if (f.statutEst(StatutFacture.PAYEE)) {
-            throw new RegleMetierException("La facture est déjà payée");
+        if (f.reglementCommence()) {
+            throw new RegleMetierException("Le règlement de la facture est commencé");
         }
+        appliquerControle(f, u);
+    }
+
+    /** Avoir émis par le fournisseur (remise, retour, réclamation acceptée) : déduit du montant dû. */
+    public void enregistrerAvoir(Integer idFacture, String numero, java.math.BigDecimal montant, UtilisateurConnecte u) {
+        Facture f = trouver(idFacture);
+        if (f.reglementCommence()) {
+            throw new RegleMetierException("Le règlement de la facture est commencé : l'avoir ne peut plus être modifié");
+        }
+        if (numero == null || numero.isBlank()) {
+            throw new RegleMetierException("Indiquez le numéro de l'avoir");
+        }
+        if (montant == null || montant.signum() <= 0 || montant.compareTo(f.getMontant()) > 0) {
+            throw new RegleMetierException("Le montant de l'avoir doit être positif et ne peut dépasser le montant de la facture");
+        }
+        f.setNumeroAvoir(numero.trim());
+        f.setMontantAvoir(montant);
+        traceService.tracer(HistoriqueStatut.FACTURE, f.getId(), f.getStatut().getLibelle(), f.getStatut().getLibelle(), u,
+                "Avoir " + numero.trim() + " de " + montant.toPlainString() + " Ar enregistré (montant net : " + f.montantNet().toPlainString() + " Ar)");
         appliquerControle(f, u);
     }
 
     /** Remet à jour la facture d'un bon de commande, si elle existe et n'est pas payée. */
     public void recontrolerSiExiste(BonCommande bc, UtilisateurConnecte u) {
         factureRepository.findByBonCommandeId(bc.getId())
-                .filter(f -> !f.statutEst(StatutFacture.PAYEE))
+                .filter(f -> !f.reglementCommence())
                 .ifPresent(f -> appliquerControle(f, u));
     }
 
-    /** Paiement : seulement si tous les contrôles passent à l'instant du paiement. */
-    public void payer(Integer idFacture, UtilisateurConnecte u) {
+    /**
+     * Paiement (total ou partiel) : seulement si tous les contrôles passent à l'instant du paiement.
+     * Sans montant, le reste dû est réglé en entier. L'avoir du fournisseur est déjà déduit du montant dû.
+     */
+    public void payer(Integer idFacture, PaiementForm form, UtilisateurConnecte u) {
         if (!u.aRole(Roles.FINANCE)) {
             throw new RegleMetierException("Le paiement est réservé à la finance");
         }
         Facture f = trouver(idFacture);
         if (f.statutEst(StatutFacture.PAYEE)) {
-            throw new RegleMetierException("La facture est déjà payée");
+            throw new RegleMetierException("La facture est déjà soldée");
         }
         List<Controle> controles = controler(f.getBonCommande(), f);
         List<String> echecs = controles.stream().filter(c -> !c.ok()).map(c -> c.libelle() + " (" + c.detail() + ")").toList();
         if (!echecs.isEmpty()) {
-            appliquerControle(f, u);
+            if (!f.reglementCommence()) {
+                appliquerControle(f, u);
+            }
             throw new RegleMetierException("Paiement impossible : " + String.join(" ; ", echecs));
         }
+        java.math.BigDecimal reste = f.resteDu();
+        java.math.BigDecimal montant = form == null || form.getMontant() == null ? reste : form.getMontant();
+        if (montant.signum() <= 0 || montant.compareTo(reste) > 0) {
+            throw new RegleMetierException("Le montant payé doit être positif et ne peut dépasser le reste dû (" + reste.toPlainString() + " Ar)");
+        }
+        String mode = form == null || form.getModePaiement() == null || form.getModePaiement().isBlank() ? "VIREMENT" : form.getModePaiement();
+        if (!PaiementFacture.MODES.contains(mode)) {
+            throw new RegleMetierException("Mode de paiement invalide");
+        }
+        LocalDate date = form == null || form.getDatePaiement() == null ? LocalDate.now() : form.getDatePaiement();
+        if (date.isAfter(LocalDate.now())) {
+            throw new RegleMetierException("La date de paiement ne peut pas être dans le futur");
+        }
+        PaiementFacture p = new PaiementFacture();
+        p.setFacture(f);
+        p.setMontant(montant);
+        p.setDatePaiement(date);
+        p.setModePaiement(mode);
+        p.setReference(form == null || form.getReference() == null || form.getReference().isBlank() ? null : form.getReference().trim());
+        p.setAuteur(u.getNomComplet());
+        f.getPaiements().add(p);
+
         BonCommande bc = f.getBonCommande();
-        changerStatut(f, StatutFacture.PAYEE, u, "Paiement de " + f.getMontant().toPlainString() + " Ar à " + bc.getFournisseur().getNom());
-        f.setDatePaiement(LocalDateTime.now());
-        commandeService.changerStatut(bc, StatutBonCommande.PAYE, u, "Facture " + f.getNumeroFacture() + " payée");
-        notifier.serviceAchats(u, "Facture " + f.getNumeroFacture() + " du bon de commande " + bc.getNumero() + " payée.",
-                "/achats/commandes/" + bc.getId());
+        boolean solde = montant.compareTo(reste) == 0;
+        changerStatut(f, solde ? StatutFacture.PAYEE : StatutFacture.PARTIELLEMENT_PAYEE, u,
+                "Paiement de " + montant.toPlainString() + " Ar à " + bc.getFournisseur().getNom() + " (" + p.getLibelleMode() + ")"
+                        + (solde ? " — facture soldée" : " — reste " + reste.subtract(montant).toPlainString() + " Ar"));
+        if (solde) {
+            f.setDatePaiement(LocalDateTime.now());
+            commandeService.changerStatut(bc, StatutBonCommande.PAYE, u, "Facture " + f.getNumeroFacture() + " soldée");
+            notifier.serviceAchats(u, "Facture " + f.getNumeroFacture() + " du bon de commande " + bc.getNumero() + " soldée.",
+                    "/achats/commandes/" + bc.getId());
+        }
     }
 
     /** Les quatre vérifications, sans rien modifier. {@code facture} peut être null (pas encore de facture). */
@@ -143,9 +196,11 @@ public class FactureService {
         controles.add(new Controle("Une facture existe", facture != null,
                 facture != null ? "facture " + facture.getNumeroFacture() : "aucune facture enregistrée"));
         if (facture != null) {
-            boolean egal = facture.getMontant().compareTo(bc.montantDu()) == 0;
+            boolean egal = facture.montantNet().compareTo(bc.montantDu()) == 0;
             controles.add(new Controle("La facture correspond à ce qui a été commandé et reçu", egal,
-                    "facturé " + facture.getMontant().toPlainString() + " Ar, dû " + bc.montantDu().toPlainString() + " Ar"));
+                    "facturé " + facture.getMontant().toPlainString() + " Ar"
+                            + (facture.getMontantAvoir().signum() > 0 ? " − avoir " + facture.getMontantAvoir().toPlainString() + " Ar = " + facture.montantNet().toPlainString() + " Ar" : "")
+                            + ", dû " + bc.montantDu().toPlainString() + " Ar"));
         } else {
             controles.add(new Controle("La facture correspond à ce qui a été commandé et reçu", false, "pas de facture à comparer"));
         }

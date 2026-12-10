@@ -13,4 +13,6 @@ public interface FournisseurRepository extends JpaRepository<Fournisseur, Intege
     List<Fournisseur> findByEstActifTrueOrderByNomAsc();
 
     boolean existsByNomIgnoreCase(String nom);
+
+    java.util.Optional<Fournisseur> findByEmailIgnoreCase(String email);
 }

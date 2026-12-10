@@ -169,36 +169,9 @@ public class DemandeAchatService {
             throw new RegleMetierException("Une demande de matière première est lancée directement par le service achats");
         }
 
-        // Lignes : on ignore les lignes vides et on regroupe un même article
-        Map<Integer, Integer> quantites = new LinkedHashMap<>();
-        for (DemandeAchatForm.LigneForm l : f.getLignes()) {
-            if (l.getIdArticle() == null && l.getQuantite() == null) {
-                continue;
-            }
-            if (l.getIdArticle() == null || l.getQuantite() == null || l.getQuantite() < 1) {
-                throw new RegleMetierException("Chaque ligne doit avoir un article et une quantité d'au moins 1");
-            }
-            quantites.merge(l.getIdArticle(), l.getQuantite(), Integer::sum);
-        }
-        if (quantites.isEmpty()) {
-            throw new RegleMetierException("Ajoutez au moins un article à la demande");
-        }
-
         DemandeAchat d = new DemandeAchat();
         boolean matierePremiere = DemandeAchat.MATIERE_PREMIERE.equals(type);
-        for (Map.Entry<Integer, Integer> e : quantites.entrySet()) {
-            Article article = articleRepository.findById(e.getKey())
-                    .orElseThrow(() -> new RegleMetierException("Article introuvable"));
-            if (article.isEstMatierePremiere() != matierePremiere) {
-                throw new RegleMetierException(article.isEstMatierePremiere()
-                        ? "« " + article.getLibelle() + " » est une matière première : lancez une demande de type matière première"
-                        : "« " + article.getLibelle() + " » n'est pas une matière première : il suit le circuit hors matière première");
-            }
-            DemandeAchatLigne ligne = new DemandeAchatLigne();
-            ligne.setArticle(article);
-            ligne.setQuantiteDemandee(e.getValue());
-            d.ajouterLigne(ligne);
-        }
+        remplirLignes(d, f, matierePremiere);
         if (f.getIdBesoin() != null) {
             Besoin besoin = besoinRepository.findById(f.getIdBesoin())
                     .orElseThrow(() -> new RegleMetierException("Besoin en personnel introuvable"));
@@ -236,6 +209,78 @@ public class DemandeAchatService {
             notifier.employe(u, demandeur, "Une demande d'achat a été saisie en votre nom : " + d.getReference(), lien);
         }
         return d;
+    }
+
+    /** Lignes de la demande : lignes vides ignorées, même article regroupé, article cohérent avec le type d'achat. */
+    private void remplirLignes(DemandeAchat d, DemandeAchatForm f, boolean matierePremiere) {
+        Map<Integer, Integer> quantites = new LinkedHashMap<>();
+        for (DemandeAchatForm.LigneForm l : f.getLignes()) {
+            if (l.getIdArticle() == null && l.getQuantite() == null) {
+                continue;
+            }
+            if (l.getIdArticle() == null || l.getQuantite() == null || l.getQuantite() < 1) {
+                throw new RegleMetierException("Chaque ligne doit avoir un article et une quantité d'au moins 1");
+            }
+            quantites.merge(l.getIdArticle(), l.getQuantite(), Integer::sum);
+        }
+        if (quantites.isEmpty()) {
+            throw new RegleMetierException("Ajoutez au moins un article à la demande");
+        }
+        for (Map.Entry<Integer, Integer> e : quantites.entrySet()) {
+            Article article = articleRepository.findById(e.getKey())
+                    .orElseThrow(() -> new RegleMetierException("Article introuvable"));
+            if (article.isEstMatierePremiere() != matierePremiere) {
+                throw new RegleMetierException(article.isEstMatierePremiere()
+                        ? "« " + article.getLibelle() + " » est une matière première : lancez une demande de type matière première"
+                        : "« " + article.getLibelle() + " » n'est pas une matière première : il suit le circuit hors matière première");
+            }
+            DemandeAchatLigne ligne = new DemandeAchatLigne();
+            ligne.setArticle(article);
+            ligne.setQuantiteDemandee(e.getValue());
+            d.ajouterLigne(ligne);
+        }
+    }
+
+    // ------------------------------------------------------------------ correction demandée par le supérieur
+
+    /** Le supérieur renvoie la demande à son auteur avec un commentaire obligatoire. */
+    public void demanderCorrection(Integer id, String commentaire, UtilisateurConnecte u) {
+        DemandeAchat d = trouver(id);
+        if (!peutValiderSuperieur(d, u)) {
+            throw new RegleMetierException("Vous ne pouvez pas traiter cette demande");
+        }
+        if (commentaire == null || commentaire.isBlank()) {
+            throw new RegleMetierException("Indiquez ce qui doit être corrigé");
+        }
+        d.setCommentaireCorrection(commentaire.trim());
+        changerStatut(d, StatutDemandeAchat.A_CORRIGER, u, "Correction demandée : " + commentaire.trim());
+        notifier.employe(u, d.getDemandeur(), "Votre demande d'achat " + d.getReference() + " doit être corrigée : " + commentaire.trim(),
+                "/espace/achats/" + d.getId() + "/corriger");
+    }
+
+    public boolean peutCorriger(DemandeAchat d, UtilisateurConnecte u) {
+        return d.statutEst(StatutDemandeAchat.A_CORRIGER) && d.getDemandeur().getId().equals(u.getId());
+    }
+
+    /** Le demandeur corrige sa demande puis la soumet de nouveau à son supérieur. */
+    public void corriger(Integer id, DemandeAchatForm f, UtilisateurConnecte u) {
+        DemandeAchat d = trouver(id);
+        if (!peutCorriger(d, u)) {
+            throw new RegleMetierException("Cette demande n'est pas à corriger");
+        }
+        if (f.getObjet() == null || f.getObjet().isBlank() || f.getMotif() == null || f.getMotif().isBlank()) {
+            throw new RegleMetierException("L'objet et la justification du besoin sont obligatoires");
+        }
+        d.getLignes().clear();
+        demandeRepository.flush();
+        remplirLignes(d, f, false);
+        d.setObjet(f.getObjet().trim());
+        d.setMotif(f.getMotif().trim());
+        d.setDateSouhaitee(f.getDateSouhaitee());
+        d.setCommentaireCorrection(null);
+        changerStatut(d, StatutDemandeAchat.CREE, u, "Demande corrigée et soumise de nouveau");
+        notifier.superieur(u, d, "Demande d'achat " + d.getReference() + " corrigée par " + d.getDemandeur().getNomComplet()
+                + " : à valider de nouveau.", lien(d));
     }
 
     // ------------------------------------------------------------------ supérieur hiérarchique
@@ -311,6 +356,22 @@ public class DemandeAchatService {
         notifier.serviceAchats(u, "Bon de commande " + bc.getNumero() + " émis à " + bc.getFournisseur().getNom() + ".",
                 "/achats/commandes/" + bc.getId());
         return bc;
+    }
+
+    /** La direction écarte le choix : retour en consultation pour de nouvelles offres (motif obligatoire). */
+    public void rejeterConsultation(Integer id, String motif, UtilisateurConnecte u) {
+        DemandeAchat d = trouver(id);
+        if (!d.statutEst(StatutDemandeAchat.A_VALIDER_DIRECTION) || !u.aRole(Roles.DIRECTEUR)) {
+            throw new RegleMetierException("Seule la direction générale peut rejeter la consultation à ce stade");
+        }
+        if (motif == null || motif.isBlank()) {
+            throw new RegleMetierException("Indiquez le motif : le service achats doit savoir ce qu'il faut revoir");
+        }
+        d.setOffreRetenue(null);
+        d.setMontantRetenu(null);
+        d.setJustificationChoix(null);
+        changerStatut(d, StatutDemandeAchat.CONSULTATION, u, "Consultation rejetée par la direction, nouvelle consultation demandée : " + motif.trim());
+        notifier.serviceAchats(u, "La direction a rejeté le choix pour " + d.getReference() + " : " + motif.trim(), lien(d));
     }
 
     // ------------------------------------------------------------------ refus

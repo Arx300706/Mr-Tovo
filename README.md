@@ -74,7 +74,12 @@ Employés (connexion avec le **matricule**, mot de passe `1234`) :
 | `INF002`… | …               | Chef de projet, etc.   | Employé                           |
 | `ACH001`  | Soa Andriamanana | Responsable achats    | Manager + Achats                  |
 | `ACH002`  | Tahina Rakotoarivelo | Acheteur          | Achats                            |
-| `ACH003`  | Hasina Randrianasolo | Magasinier réceptionnaire | Achats                    |
+| `ACH003`  | Hasina Randrianasolo | Magasinier réceptionnaire | Achats + **Magasinier** (seul à enregistrer les réceptions) |
+
+**Fournisseurs** (connexion avec l'**e-mail** du fournisseur, mot de passe `1234`) : `commercial@gmm.example.mg`,
+`ventes@agrodistrib.example.mg`, `contact@papeterie-centrale.example.mg`, `devis@infoplus.example.mg`,
+`commande@mobilierpro.example.mg`. Le fournisseur arrive sur son espace (`/fournisseur`) et ne voit que ses propres données.
+Le service achats peut donner un accès à un nouveau fournisseur (e-mail + mot de passe) depuis `/achat/fournisseurs`.
 
 Candidats : le compte (e-mail + mot de passe) est créé au moment de la candidature.
 
@@ -86,7 +91,9 @@ Les droits viennent du **poste actuel** de l'employé :
 - `poste.est_manager = true` → **MANAGER** de son département ;
 - poste dans le département de code `RH` → **RH** ; code `FIN` → **FINANCE** ;
 - département `ACH` → **ACHAT** ; manager du département `FIN` → **DAF** (directeur financier) ;
-  `poste.est_chef_comptable = true` → **CHEF_COMPTABLE**. Le directeur reçoit aussi ACHAT, DAF et CHEF_COMPTABLE.
+  `poste.est_chef_comptable = true` → **CHEF_COMPTABLE** ; `poste.est_magasinier = true` → **MAGASINIER**.
+  Le directeur reçoit aussi ACHAT, DAF, CHEF_COMPTABLE et MAGASINIER.
+- un **fournisseur** (table `fournisseur`, e-mail + mot de passe) reçoit uniquement **FOURNISSEUR**.
 
 ---
 
@@ -152,8 +159,10 @@ Workflow (voir [`TODO2.md`](TODO2.md)) : **demande d'achat → validation du sup
 | Contrôler le stock, **envoyer la demande de cotation** à au moins 3 fournisseurs, saisir leurs proformas, retenir un fournisseur | service achats (`ACH`) | `/achat/demandes` |
 | Valider l'achat | **chef comptable** jusqu'au seuil, **directeur financier** au-dessus | `/finance/achats` |
 | Trancher en dernier ressort, émettre le BC | direction générale | `/directeur/achats` |
-| Réceptionner (BR/BL), quarantaine, retours, facture, réclamations | service achats | `/achats/commandes` |
-| Payer la facture contrôlée | finance | `/finance/achats/factures` |
+| Réceptionner (BR/BL) | **magasinier** | `/achat/commandes/{id}/reception` |
+| Quarantaine, surplus, retours, facture, avoir, réclamations | service achats | `/achats/commandes` |
+| Déposer sa proforma, confirmer ou refuser un bon de commande, répondre à une réclamation | **fournisseur** (espace `/fournisseur`) | `/fournisseur` |
+| Payer la facture contrôlée (en une ou plusieurs fois) | finance | `/finance/achats/factures` |
 | Régler seuil, écarts, priorités, blocage du paiement | directeur financier | `/finance/achats/parametres` |
 | Catalogue, stock (utilisable / quarantaine), fournisseurs | service achats | `/achat/stock`, `/achat/fournisseurs` |
 
@@ -171,6 +180,20 @@ Règles importantes :
   (prix, livraison, paiement par défaut) ; deux offres dont l'écart est sous le seuil paramétré sont « à égalité » et on passe au critère
   suivant. À égalité complète : prix le plus bas, puis livraison la plus rapide, puis paiement le plus long.
   Choisir une autre offre que celle proposée exige une justification.
+- **Correction** : le supérieur peut renvoyer une demande au demandeur avec un commentaire obligatoire (statut « a corriger ») ;
+  le demandeur la corrige et la soumet de nouveau.
+- **Espace fournisseur** : le fournisseur consulté dépose lui-même sa proforma (canal « Espace fournisseur », validité facultative),
+  confirme ou refuse le bon de commande (motif obligatoire en cas de refus, réception impossible si refus) et répond aux réclamations
+  (remplacement, avoir, réparation, refus justifié, autre). L'identité vient toujours de la session : un fournisseur ne voit jamais
+  les offres, commandes ou réclamations d'un concurrent (réponse « introuvable »).
+- **Score multicritère** (aide à la décision, pas une décision) : note prix = meilleur montant ÷ montant, note livraison = meilleur délai ÷ délai,
+  note paiement = délai ÷ plus long délai, pondérés (50 / 30 / 20 par défaut, paramétrables, total 100 %). Le comparatif affiche l'écart de prix
+  en Ar et en %, les écarts de délai, le dépassement des seuils et le score. Au moment du choix, une **photographie de l'analyse** (valeurs,
+  seuils, pondérations, scores) est conservée sur la demande : modifier les paramètres plus tard ne change pas l'historique.
+- **Direction** : peut aussi **rejeter le choix** et demander une nouvelle consultation (motif obligatoire).
+- **Avoir et paiement partiel** : l'avoir du fournisseur est déduit du montant dû (la facture est conforme quand facture − avoir = montant
+  commandé et reçu). Le paiement peut être partiel (montant, date, mode, référence) : statuts « conforme » → « partiellement payee » → « payee ».
+  Une facture dont le règlement est commencé n'est plus modifiable.
 - **Réception** (`CalculReception`) : surplus (au-delà du reliquat) ni accepté ni payé ; non conforme → bon de retour ;
   substitution ou douteux → quarantaine (à libérer ou à renvoyer) ; livraison partielle → reliquat.
 - **Paiement** : seulement si la marchandise est arrivée, la facture existe, son montant égale ce qui a été commandé **et reçu**, et
@@ -228,11 +251,16 @@ Code : `entity/achat`, `repository/achat`, `service/achat`, `controller/achat`, 
   Le bon de commande est « reçu » seulement quand le reliquat est nul et que rien n'est en quarantaine.
 - **Paiement** (finance) : possible seulement si les quatre contrôles passent : marchandise arrivée, facture existante, montant égal à
   ce qui a été commandé **et reçu**, aucune réclamation ouverte (blocage paramétrable).
-- **Réclamation** : depuis une ligne de commande, tant que le bon n'est pas payé. Causes : mauvaise qualité, retard de livraison,
-  anomalie. Une mauvaise qualité déclenche un **bon de retour** et sort la quantité du stock. Envoi par e-mail au fournisseur.
+- **Réclamation** : depuis une ligne de commande, tant que le bon n'est pas payé. Causes : détérioration, mauvaise qualité,
+  non-conformité, quantité manquante, défaut de fonctionnement, retard de livraison, anomalie, autre. Détérioration, mauvaise qualité et
+  défaut de fonctionnement déclenchent un **bon de retour** et sortent la quantité du stock utilisable (le reliquat attend le remplacement).
+  Envoi par e-mail au fournisseur, réponse du fournisseur depuis son espace, clôture par le service achats.
+- **Réception** : réservée au **magasinier** ; le directeur achats décide du sort de la quarantaine et du surplus.
 
 ### Points à valider avec l'équipe
 
+Pas encore couverts : génération du PDF du bon de commande, pièces jointes (PDF du devis, photos de réclamation), avenants au BC,
+brouillon de demande, bon de sortie interne, notifications aux fournisseurs (ils voient leurs pastilles à la connexion).
 Blocage du paiement pendant une réclamation (activé par défaut) ; application du seuil à tous les types d'achat (oui par défaut) ;
 sens du mot « bande » dans les notes d'origine (non interprété). Voir [`TODO2.md`](TODO2.md).
 

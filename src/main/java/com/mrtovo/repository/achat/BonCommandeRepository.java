@@ -14,5 +14,9 @@ public interface BonCommandeRepository extends JpaRepository<BonCommande, Intege
 
     Optional<BonCommande> findByDemandeId(Integer idDemande);
 
+    List<BonCommande> findByFournisseurIdOrderByDateEmissionDesc(Integer idFournisseur);
+
+    long countByFournisseurIdAndStatutLibelleAndConfirmationFournisseur(Integer idFournisseur, String statut, String confirmation);
+
     long countByStatutLibelleIn(List<String> statuts);
 }

@@ -97,6 +97,9 @@ public class AccueilController {
     /** Après connexion : espace candidat ou espace employé. */
     @GetMapping("/tableau-de-bord")
     public String tableauDeBord(@AuthenticationPrincipal UtilisateurConnecte u) {
+        if (u.estFournisseur()) {
+            return "redirect:/fournisseur";
+        }
         return u.estCandidat() ? "redirect:/candidat" : "redirect:/espace";
     }
 

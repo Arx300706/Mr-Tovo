@@ -38,6 +38,9 @@ public class Poste {
     /** Chef comptable : valide les demandes d'achat dont le montant ne dépasse pas le seuil. */
     private boolean estChefComptable;
 
+    /** Magasinier : enregistre les réceptions de marchandises. */
+    private boolean estMagasinier;
+
     private boolean estActif = true;
 
     @Generated(event = {EventType.INSERT, EventType.UPDATE})

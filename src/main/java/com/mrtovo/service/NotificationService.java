@@ -42,6 +42,9 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public List<Notification> lister(UtilisateurConnecte u) {
+        if (u.estFournisseur()) {
+            return List.of();
+        }
         return u.estCandidat()
                 ? repository.findByCompteIdOrderByDateCreationDesc(u.getId())
                 : repository.findByEmployeIdOrderByDateCreationDesc(u.getId());
@@ -49,6 +52,9 @@ public class NotificationService {
 
     @Transactional(readOnly = true)
     public long nonLues(UtilisateurConnecte u) {
+        if (u.estFournisseur()) {
+            return 0;
+        }
         return u.estCandidat()
                 ? repository.countByCompteIdAndLueFalse(u.getId())
                 : repository.countByEmployeIdAndLueFalse(u.getId());
@@ -70,6 +76,9 @@ public class NotificationService {
     }
 
     private boolean appartientA(Notification n, UtilisateurConnecte u) {
+        if (u.estFournisseur()) {
+            return false;
+        }
         return u.estCandidat()
                 ? n.getCompte() != null && Objects.equals(n.getCompte().getId(), u.getId())
                 : n.getEmploye() != null && Objects.equals(n.getEmploye().getId(), u.getId());
