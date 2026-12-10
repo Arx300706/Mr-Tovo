@@ -43,8 +43,10 @@
                 <dt>Délai de paiement</dt><dd th:text="${monOffre.delaiPaiement} + ' jours'"></dd>
                 <dt>N° de proforma</dt><dd th:text="${monOffre.referenceProforma}"></dd>
                 <dt th:if="${monOffre.validiteJours != null}">Validité</dt><dd th:if="${monOffre.validiteJours != null}" th:text="${monOffre.validiteJours} + ' jours'"></dd>
-                <dt>Proforma PDF</dt>
-                <dd><a th:if="${monOffre.aProforma()}" th:href="@{/fournisseur/cotations/{id}/proforma(id=${demande.id})}" target="_blank" th:text="${monOffre.proformaNom}"></a></dd>
+                <dt>Facture proforma</dt>
+                <dd><a th:if="${monOffre.aProforma()}" th:href="@{/fournisseur/cotations/{id}/proforma(id=${demande.id})}" target="_blank" th:text="'Télécharger ' + ${monOffre.proformaNom}"></a></dd>
+                <dt th:if="${monOffre.aProformaImportee()}">PDF importé</dt>
+                <dd th:if="${monOffre.aProformaImportee()}"><a th:href="@{/fournisseur/cotations/{id}/proforma-importee(id=${demande.id})}" target="_blank" th:text="${monOffre.proformaImporteNom}"></a></dd>
                 <dt>Validité de l'offre</dt>
                 <dd th:text="${monOffre.estValide()} ? 'Offre complète : prise en compte dans la comparaison.' : 'Quantité disponible insuffisante : offre non comparée.'"></dd>
             </dl>
@@ -59,7 +61,8 @@
             <form th:action="@{/fournisseur/cotations/{id}(id=${demande.id})}" method="post" enctype="multipart/form-data">
                 <input th:replace="~{fragments/layout :: csrf}">
                 <div class="ligne">
-                    <div class="champ"><label>N° de proforma</label><input type="text" name="referenceProforma" required></div>
+                    <div class="champ"><label>N° de proforma</label><input type="text" th:value="${numeroProforma}" readonly>
+                        <div class="aide">Généré automatiquement, unique.</div></div>
                     <div class="champ"><label>Validité (jours) <span class="facultatif">(facultatif)</span></label><input type="number" name="validiteJours" min="1"></div>
                     <div class="champ"><label>Délai de livraison (jours)</label><input type="number" name="delaiLivraison" min="0" required></div>
                     <div class="champ"><label>Délai de paiement (jours)</label><input type="number" name="delaiPaiement" min="0" required></div>
@@ -79,9 +82,18 @@
                         </tbody>
                     </table>
                 </div>
-                <div class="champ"><label>Facture proforma (PDF, 5 Mo maximum)</label><input type="file" name="proforma" accept="application/pdf,.pdf" required></div>
-                <div class="champ"><label>Conditions, observations <span class="facultatif">(facultatif)</span></label><textarea name="commentaire" rows="2"></textarea></div>
-                <button type="submit" class="bouton">Envoyer mon offre au service achats</button>
+                <div class="champ"><label>Conditions et observations <span class="facultatif">(facultatif)</span></label><textarea name="commentaire" rows="2"></textarea></div>
+                <div class="champ">
+                    <label>Importer votre propre PDF <span class="facultatif">(facultatif, 5 Mo maximum)</span></label>
+                    <input type="file" name="proforma" accept="application/pdf,.pdf">
+                    <div class="aide">Inutile : la facture proforma PDF est générée automatiquement à partir de votre offre.</div>
+                </div>
+                <div class="message info">La facture proforma est une offre de prix : ce n'est pas une facture définitive et elle ne déclenche aucun paiement.</div>
+                <div class="actions">
+                    <button type="submit" class="bouton secondaire" th:formaction="@{/fournisseur/cotations/{id}/proforma/apercu(id=${demande.id})}"
+                            formtarget="_blank" formnovalidate>Générer la facture proforma PDF (aperçu et téléchargement)</button>
+                    <button type="submit" class="bouton">Envoyer mon offre au service achats</button>
+                </div>
             </form>
 
             <form th:action="@{/fournisseur/cotations/{id}/refuser(id=${demande.id})}" method="post" style="margin-top:1.5rem"

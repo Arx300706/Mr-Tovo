@@ -1035,3 +1035,9 @@ ALTER TABLE notification DROP CONSTRAINT IF EXISTS notification_check;
 ALTER TABLE notification DROP CONSTRAINT IF EXISTS notification_destinataire_check;
 ALTER TABLE notification ADD CONSTRAINT notification_destinataire_check
     CHECK (id_compte IS NOT NULL OR id_employe IS NOT NULL OR id_fournisseur IS NOT NULL);
+
+-- =================================================================
+-- 10. ÉVOLUTION : facture proforma générée automatiquement (PDF), import manuel facultatif
+-- =================================================================
+ALTER TABLE offre_fournisseur ADD COLUMN IF NOT EXISTS proforma_importe_nom VARCHAR(255);
+ALTER TABLE offre_fournisseur ADD COLUMN IF NOT EXISTS proforma_importe_pdf BYTEA;

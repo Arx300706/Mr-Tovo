@@ -111,7 +111,9 @@
                                     <span th:if="${x.cotation().estRefusee()}" th:text="'Motif : ' + ${x.cotation().motifRefus}"></span>
                                     <span th:if="${x.offre() != null and !x.offre().estValide()}" class="hors-seuil">Quantité disponible insuffisante : offre non comparée</span>
                                     <a th:if="${x.offre() != null and x.offre().aProforma() and peutVoirCommande}"
-                                       th:href="@{/achats/offres/{id}/proforma(id=${x.offre().id})}" target="_blank">Proforma PDF</a>
+                                       th:href="@{/achats/offres/{id}/proforma(id=${x.offre().id})}" target="_blank">Facture proforma</a>
+                                    <a th:if="${x.offre() != null and x.offre().aProformaImportee() and peutVoirCommande}"
+                                       th:href="@{/achats/offres/{id}/proforma-importee(id=${x.offre().id})}" target="_blank">PDF importé</a>
                                 </td>
                             </tr>
                             </tbody>
@@ -161,7 +163,8 @@
                                     <td>
                                         <strong th:text="${o.offre().fournisseur.nom}"></strong>
                                         <div class="doux" th:text="'Réponse : ' + ${o.offre().libelleCanal}"></div>
-                                        <a th:if="${o.offre().aProforma() and peutVoirCommande}" th:href="@{/achats/offres/{id}/proforma(id=${o.offre().id})}" target="_blank">Proforma PDF</a>
+                                        <a th:if="${o.offre().aProforma() and peutVoirCommande}" th:href="@{/achats/offres/{id}/proforma(id=${o.offre().id})}" target="_blank">Facture proforma</a>
+                                        <a th:if="${o.offre().aProformaImportee() and peutVoirCommande}" th:href="@{/achats/offres/{id}/proforma-importee(id=${o.offre().id})}" target="_blank">PDF importé</a>
                                         <div class="doux" th:if="${o.offre().referenceProforma}" th:text="'Proforma ' + ${o.offre().referenceProforma}"></div>
                                         <div class="doux" th:if="${o.offre().validiteJours != null}" th:text="'Valable ' + ${o.offre().validiteJours} + ' jours'"></div>
                                     </td>

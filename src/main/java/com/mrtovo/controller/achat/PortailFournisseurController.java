@@ -1,7 +1,7 @@
 package com.mrtovo.controller.achat;
 
-import com.mrtovo.dto.achat.OffreForm;
 import com.mrtovo.security.UtilisateurConnecte;
+import com.mrtovo.dto.achat.OffreForm;
 import com.mrtovo.service.achat.PortailFournisseurService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -39,6 +39,7 @@ public class PortailFournisseurController {
         model.addAttribute("demande", cotation.getDemande());
         model.addAttribute("monOffre", portail.monOffre(idDemande, u.getId()));
         model.addAttribute("cotation", cotation);
+        model.addAttribute("numeroProforma", com.mrtovo.service.achat.ConsultationService.numeroProforma(cotation.getDemande(), cotation.getFournisseur()));
         model.addAttribute("ouverte", cotation.getDemande().statutEst("consultation fournisseurs"));
         return "fournisseur/cotation";
     }
@@ -57,6 +58,27 @@ public class PortailFournisseurController {
         portail.refuserCotation(idDemande, u.getId(), motif);
         redirect.addFlashAttribute("succes", "Demande de cotation refusée : le service achats est prévenu.");
         return "redirect:/fournisseur/cotations/" + idDemande;
+    }
+
+    /** Aperçu et téléchargement de la proforma avant l'envoi de l'offre : le PDF est généré, jamais enregistré. */
+    @PostMapping("/cotations/{idDemande}/proforma/apercu")
+    public org.springframework.http.ResponseEntity<byte[]> apercu(@PathVariable Integer idDemande, @ModelAttribute OffreForm form,
+                                                                  @AuthenticationPrincipal UtilisateurConnecte u) {
+        byte[] pdf = portail.apercuProforma(idDemande, u.getId(), form);
+        return org.springframework.http.ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                        org.springframework.http.ContentDisposition.inline().filename("proforma-apercu.pdf").build().toString())
+                .body(pdf);
+    }
+
+    @GetMapping("/cotations/{idDemande}/proforma-importee")
+    public org.springframework.http.ResponseEntity<byte[]> proformaImportee(@PathVariable Integer idDemande, @AuthenticationPrincipal UtilisateurConnecte u) {
+        var offre = portail.monOffre(idDemande, u.getId());
+        if (offre == null) {
+            throw new com.mrtovo.exception.RessourceIntrouvableException("Proforma introuvable");
+        }
+        return DemandeAchatController.pdfImporte(offre);
     }
 
     @GetMapping("/cotations/{idDemande}/proforma")

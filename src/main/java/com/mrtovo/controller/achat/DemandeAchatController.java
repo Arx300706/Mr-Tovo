@@ -243,6 +243,24 @@ public class DemandeAchatController {
         return pdf(consultationService.offre(idOffre));
     }
 
+    @GetMapping("/achats/offres/{idOffre}/proforma-importee")
+    public ResponseEntity<byte[]> proformaImportee(@PathVariable Integer idOffre, @AuthenticationPrincipal UtilisateurConnecte u) {
+        if (!commandeService.peutVoir(u)) {
+            throw new RessourceIntrouvableException("Proforma introuvable");
+        }
+        return pdfImporte(consultationService.offre(idOffre));
+    }
+
+    static ResponseEntity<byte[]> pdfImporte(OffreFournisseur o) {
+        if (!o.aProformaImportee()) {
+            throw new RessourceIntrouvableException("Document introuvable");
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(o.getProformaImporteNom()).build().toString())
+                .body(o.getProformaImportePdf());
+    }
+
     static ResponseEntity<byte[]> pdf(OffreFournisseur o) {
         if (!o.aProforma()) {
             throw new RessourceIntrouvableException("Proforma introuvable");

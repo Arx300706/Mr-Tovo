@@ -84,6 +84,12 @@ public class PortailFournisseurService {
         consultationService.refuserCotation(idDemande, idFournisseur, motif);
     }
 
+    /** Aperçu PDF de la proforma d'après le formulaire en cours (rien n'est enregistré). */
+    @Transactional(readOnly = true)
+    public byte[] apercuProforma(Integer idDemande, Integer idFournisseur, OffreForm form) {
+        return consultationService.apercuProforma(idDemande, idFournisseur, form);
+    }
+
     public OffreFournisseur deposer(Integer idDemande, Integer idFournisseur, OffreForm f) {
         return consultationService.deposerDepuisPortail(idDemande, idFournisseur, f);
     }

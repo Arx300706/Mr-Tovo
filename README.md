@@ -178,8 +178,12 @@ Règles importantes :
 - **Demande de cotation** : le service achats choisit **au moins 3 fournisseurs compatibles** (minimum paramétré par le DAF). Chacun reçoit
   les articles, les quantités à acheter et la date souhaitée, par notification dans son espace et par e-mail si la messagerie est configurée.
 - **Offres : saisies par les fournisseurs, jamais par le service achats.** Dans son espace, le fournisseur renseigne la quantité disponible,
-  le prix unitaire, les délais de livraison et de paiement, le numéro de proforma et joint son **PDF** (5 Mo max), puis envoie son offre ;
-  il peut aussi **refuser** la demande (motif obligatoire). Une offre envoyée n'est plus modifiable et le service achats ne peut que la consulter.
+  le prix unitaire (le montant total est calculé), la validité de l'offre, les délais de livraison et de paiement, ses conditions et observations.
+  Le **numéro de proforma est généré automatiquement** et unique (`PF-année-demande-fournisseur`). Le bouton « Générer la facture proforma PDF »
+  affiche un **aperçu** téléchargeable avant l'envoi, sans rien enregistrer. À l'envoi, l'offre est enregistrée, le PDF est régénéré à partir des
+  données définitives et associé à l'offre, et le service achats est notifié. L'import manuel d'un PDF reste possible, en option (5 Mo max).
+  Le fournisseur peut aussi **refuser** la demande (motif obligatoire). Une offre envoyée n'est plus modifiable ; le service achats ne peut que
+  la consulter et télécharger la proforma. La proforma est une offre de prix : ni facture définitive, ni déclencheur de paiement.
   Une offre est **valide** si la quantité disponible couvre la quantité à acheter sur chaque ligne ; les offres non valides sont signalées et ne sont pas comparées.
 - **Suivi** : pour chaque fournisseur consulté, le service achats voit « demande envoyée », « en attente de réponse » (le fournisseur a ouvert la
   demande), « offre reçue » ou « demande refusée », avec le nombre d'offres valides reçues sur le minimum requis. Le choix n'est possible qu'à partir du minimum.

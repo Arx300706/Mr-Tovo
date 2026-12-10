@@ -55,6 +55,16 @@ public class OffreFournisseur {
     @Column(columnDefinition = "bytea")
     private byte[] proformaPdf;
 
+    /** PDF importé manuellement par le fournisseur (facultatif), en plus de la proforma générée. */
+    private String proformaImporteNom;
+
+    @Column(columnDefinition = "bytea")
+    private byte[] proformaImportePdf;
+
+    public boolean aProformaImportee() {
+        return proformaImportePdf != null && proformaImportePdf.length > 0;
+    }
+
     public boolean aProforma() {
         return proformaPdf != null && proformaPdf.length > 0;
     }

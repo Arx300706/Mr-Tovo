@@ -46,6 +46,7 @@ public class ConsultationService {
     private final TraceService traceService;
     private final AchatNotifier notifier;
     private final FournisseurService fournisseurService;
+    private final ProformaPdfService proformaPdfService;
     private final com.mrtovo.service.NotificationService notificationService;
 
     @Transactional(readOnly = true)
@@ -149,34 +150,115 @@ public class ConsultationService {
         if (cotation.estRefusee()) {
             throw new RegleMetierException("Vous avez refusé cette demande de cotation");
         }
-        if (f.getReferenceProforma() == null || f.getReferenceProforma().isBlank()) {
-            throw new RegleMetierException("Indiquez le numéro de votre proforma");
-        }
-        var pdf = f.getProforma();
-        if (pdf == null || pdf.isEmpty()) {
-            throw new RegleMetierException("Joignez votre facture proforma en PDF");
-        }
-        if (pdf.getSize() > 5L * 1024 * 1024) {
-            throw new RegleMetierException("La proforma ne doit pas dépasser 5 Mo");
-        }
-        String nom = pdf.getOriginalFilename() == null ? "proforma.pdf" : pdf.getOriginalFilename();
-        byte[] contenu;
-        try {
-            contenu = pdf.getBytes();
-        } catch (java.io.IOException e) {
-            throw new RegleMetierException("Le fichier n'a pas pu être lu : réessayez");
-        }
-        boolean entetePdf = contenu.length > 4 && contenu[0] == '%' && contenu[1] == 'P' && contenu[2] == 'D' && contenu[3] == 'F';
-        if (!nom.toLowerCase().endsWith(".pdf") || !entetePdf) {
-            throw new RegleMetierException("La proforma doit être un fichier PDF");
+        // Importation manuelle d'un PDF : facultative, vérifiée si elle est fournie
+        var importe = f.getProforma();
+        String nomImporte = null;
+        byte[] contenuImporte = null;
+        if (importe != null && !importe.isEmpty()) {
+            if (importe.getSize() > 5L * 1024 * 1024) {
+                throw new RegleMetierException("Le PDF importé ne doit pas dépasser 5 Mo");
+            }
+            nomImporte = importe.getOriginalFilename() == null ? "proforma.pdf" : importe.getOriginalFilename();
+            try {
+                contenuImporte = importe.getBytes();
+            } catch (java.io.IOException e) {
+                throw new RegleMetierException("Le fichier n'a pas pu être lu : réessayez");
+            }
+            boolean entetePdf = contenuImporte.length > 4 && contenuImporte[0] == '%' && contenuImporte[1] == 'P'
+                    && contenuImporte[2] == 'D' && contenuImporte[3] == 'F';
+            if (!nomImporte.toLowerCase().endsWith(".pdf") || !entetePdf) {
+                throw new RegleMetierException("Le fichier importé doit être un PDF");
+            }
         }
         OffreFournisseur offre = enregistrerOffre(d, fournisseur, f, "PORTAIL", null);
-        offre.setProformaNom(nom.length() > 200 ? nom.substring(nom.length() - 200) : nom);
-        offre.setProformaPdf(contenu);
+        // Le PDF est toujours (re)généré à partir des données définitives de l'offre enregistrée
+        offre.setProformaPdf(proformaPdfService.generer(donneesProforma(offre)));
+        offre.setProformaNom(offre.getReferenceProforma() + ".pdf");
+        if (contenuImporte != null) {
+            offre.setProformaImporteNom(nomImporte.length() > 200 ? nomImporte.substring(nomImporte.length() - 200) : nomImporte);
+            offre.setProformaImportePdf(contenuImporte);
+        }
         cotation.setDateReponse(java.time.LocalDateTime.now());
-        notifier.serviceAchats(null, fournisseur.getNom() + " a déposé son offre pour la demande " + d.getReference() + ".",
-                DemandeAchatService.lien(d));
+        notifier.serviceAchats(null, fournisseur.getNom() + " a envoyé son offre (proforma " + offre.getReferenceProforma()
+                + ") pour la demande " + d.getReference() + ".", DemandeAchatService.lien(d));
         return offre;
+    }
+
+    /** Numéro unique de proforma : une seule offre par fournisseur et par demande, donc un numéro stable avant et après l'envoi. */
+    public static String numeroProforma(DemandeAchat d, Fournisseur f) {
+        return String.format("PF-%d-%04d-%03d", d.getDateCreation() == null ? java.time.LocalDate.now().getYear()
+                : d.getDateCreation().getYear(), d.getId(), f.getId());
+    }
+
+    private ProformaPdfService.Proforma donneesProforma(OffreFournisseur o) {
+        List<ProformaPdfService.Ligne> lignes = o.getLignes().stream()
+                .map(ol -> new ProformaPdfService.Ligne(ol.getLigne().getArticle().getDesignation(), ol.getLigne().getArticle().getUnite(),
+                        ol.getLigne().getQuantiteAAcheter(), ol.getQuantiteDisponible(), ol.getPrixUnitaire())).toList();
+        return new ProformaPdfService.Proforma(o.getReferenceProforma(), java.time.LocalDate.now(), o.getDemande().getReference(),
+                o.getDemande().getObjet(), o.getDemande().getDateSouhaitee(), o.getFournisseur(), lignes, o.getMontantTotal(),
+                o.getDelaiLivraison(), o.getDelaiPaiement(), o.getValiditeJours(), o.getCommentaire());
+    }
+
+    /**
+     * Aperçu de la proforma à partir du formulaire en cours, <b>sans rien enregistrer</b> : le fournisseur peut la
+     * visualiser et la télécharger avant d'envoyer son offre.
+     */
+    @Transactional(readOnly = true)
+    public byte[] apercuProforma(Integer idDemande, Integer idFournisseur, OffreForm f) {
+        DemandeAchat d = demandeService.trouver(idDemande);
+        Fournisseur fournisseur = fournisseurRepository.findById(idFournisseur)
+                .orElseThrow(() -> new RessourceIntrouvableException("Fournisseur introuvable"));
+        DemandeCotation cotation = cotationRepository.findByDemandeIdOrderByDateEnvoiAscIdAsc(idDemande).stream()
+                .filter(c -> c.getFournisseur().getId().equals(idFournisseur)).findFirst()
+                .orElseThrow(() -> new RessourceIntrouvableException("Consultation introuvable"));
+        verifierConsultation(d);
+        if (cotation.estRefusee()) {
+            throw new RegleMetierException("Vous avez refusé cette demande de cotation");
+        }
+        verifierConditions(f);
+        List<ProformaPdfService.Ligne> lignes = new java.util.ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO;
+        for (DemandeAchatLigne l : d.getLignes()) {
+            if (l.getQuantiteAAcheter() <= 0) {
+                continue;
+            }
+            BigDecimal prix = prixSaisi(l, f);
+            Integer dispo = disponibleSaisie(l, f);
+            lignes.add(new ProformaPdfService.Ligne(l.getArticle().getDesignation(), l.getArticle().getUnite(),
+                    l.getQuantiteAAcheter(), dispo, prix));
+            total = total.add(prix.multiply(BigDecimal.valueOf(l.getQuantiteAAcheter())));
+        }
+        return proformaPdfService.generer(new ProformaPdfService.Proforma(numeroProforma(d, fournisseur), java.time.LocalDate.now(),
+                d.getReference(), d.getObjet(), d.getDateSouhaitee(), fournisseur, lignes, total, f.getDelaiLivraison(),
+                f.getDelaiPaiement(), f.getValiditeJours(), f.getCommentaire()));
+    }
+
+    private void verifierConditions(OffreForm f) {
+        if (f.getDelaiLivraison() == null || f.getDelaiLivraison() < 0) {
+            throw new RegleMetierException("Indiquez le délai de livraison (en jours)");
+        }
+        if (f.getDelaiPaiement() == null || f.getDelaiPaiement() < 0) {
+            throw new RegleMetierException("Indiquez le délai de paiement (en jours)");
+        }
+        if (f.getValiditeJours() != null && f.getValiditeJours() < 1) {
+            throw new RegleMetierException("La durée de validité doit être d'au moins 1 jour");
+        }
+    }
+
+    private BigDecimal prixSaisi(DemandeAchatLigne l, OffreForm f) {
+        BigDecimal prix = f.getPrix().get(l.getId());
+        if (prix == null || prix.signum() < 0) {
+            throw new RegleMetierException("Indiquez le prix unitaire de « " + l.getArticle().getLibelle() + " »");
+        }
+        return prix;
+    }
+
+    private Integer disponibleSaisie(DemandeAchatLigne l, OffreForm f) {
+        Integer dispo = f.getDisponible().get(l.getId());
+        if (dispo == null || dispo < 0) {
+            throw new RegleMetierException("Indiquez la quantité disponible de « " + l.getArticle().getLibelle() + " »");
+        }
+        return dispo;
     }
 
     /** Le fournisseur décline la demande de cotation (motif obligatoire). */
@@ -236,21 +318,14 @@ public class ConsultationService {
         if (offreRepository.existsByDemandeIdAndFournisseurId(idDemande, fournisseur.getId())) {
             throw new RegleMetierException("Une offre de « " + fournisseur.getNom() + " » est déjà saisie pour cette demande");
         }
-        if (f.getDelaiLivraison() == null || f.getDelaiLivraison() < 0) {
-            throw new RegleMetierException("Indiquez le délai de livraison (en jours)");
-        }
-        if (f.getDelaiPaiement() == null || f.getDelaiPaiement() < 0) {
-            throw new RegleMetierException("Indiquez le délai de paiement (en jours)");
-        }
-        if (f.getValiditeJours() != null && f.getValiditeJours() < 1) {
-            throw new RegleMetierException("La durée de validité doit être d'au moins 1 jour");
-        }
+        verifierConditions(f);
 
         OffreFournisseur offre = new OffreFournisseur();
         offre.setDemande(d);
         offre.setFournisseur(fournisseur);
-        offre.setReferenceProforma(f.getReferenceProforma() == null || f.getReferenceProforma().isBlank()
-                ? null : f.getReferenceProforma().trim());
+        // Offre déposée dans l'espace fournisseur : numéro de proforma généré, unique ; sinon numéro éventuellement connu
+        offre.setReferenceProforma("PORTAIL".equals(canal) ? numeroProforma(d, fournisseur)
+                : (f.getReferenceProforma() == null || f.getReferenceProforma().isBlank() ? null : f.getReferenceProforma().trim()));
         offre.setDelaiLivraison(f.getDelaiLivraison());
         offre.setDelaiPaiement(f.getDelaiPaiement());
         offre.setValiditeJours(f.getValiditeJours());
@@ -261,14 +336,8 @@ public class ConsultationService {
             if (l.getQuantiteAAcheter() <= 0) {
                 continue;
             }
-            BigDecimal prix = f.getPrix().get(l.getId());
-            if (prix == null || prix.signum() < 0) {
-                throw new RegleMetierException("Indiquez le prix unitaire de « " + l.getArticle().getLibelle() + " »");
-            }
-            Integer dispo = f.getDisponible().get(l.getId());
-            if (dispo == null || dispo < 0) {
-                throw new RegleMetierException("Indiquez la quantité disponible de « " + l.getArticle().getLibelle() + " »");
-            }
+            BigDecimal prix = prixSaisi(l, f);
+            Integer dispo = disponibleSaisie(l, f);
             OffreFournisseurLigne ol = new OffreFournisseurLigne();
             ol.setOffre(offre);
             ol.setLigne(l);
