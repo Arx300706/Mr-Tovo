@@ -178,6 +178,60 @@ Code : `entity/achat`, `repository/achat`, `service/achat`, `controller/achat`, 
 
 ---
 
+## 3 ter. Règles de gestion
+
+### Accès et rôles
+
+- Connexion par **matricule** (employé) ou **e-mail** (candidat) ; mots de passe chiffrés.
+- Les rôles viennent du **poste actuel** : directeur (tous les droits), manager de département, RH, Finance, Achats,
+  directeur financier (manager de Finance), chef comptable.
+- Un manager ne voit que les besoins de **son département**.
+- Chaque changement de statut est **tracé** (auteur, date, commentaire) et **notifié** aux personnes concernées.
+
+### Recrutement
+
+| Étape | Règles |
+|-------|--------|
+| Besoin (manager) | Service du bon département ; poste existant obligatoire pour une recherche de personnel ; âge min ≤ âge max ; date de commencement non passée. |
+| Analyse RH | La RH fixe le salaire mensuel d'après la grille salariale. |
+| Validation Finance | Dépense annuelle = nombre × salaire mensuel × 12. Validée seulement si le **budget restant de l'année** la couvre, sinon refusée. La dépense validée est imputée sur le budget. |
+| Offre d'emploi | Une seule offre par besoin. Parcours : enregistrée (RH) → validée (directeur) → publiée (RH) → `fin`. Passe à `fin` automatiquement quand tous les postes sont pourvus. |
+| Candidature | Une seule candidature par compte et par offre ; offre fermée ou expirée refusée ; un employé candidat doit saisir son matricule. |
+| Sélection | `cree` → `selectionne` → `teste techniquement` → `entretien ok` → `succes`. Rejet possible à chaque étape avant `succes`, avec un motif. |
+| Proposition | Chaque champ (salaire, type de contrat, date de début, date de fin) est accepté (Oui) ou refusé (Non) : tout Oui → validée, tout Non → refusée, sinon en attente (la RH accepte les souhaits, révise ou clôt). Aucune réponse après la date limite. |
+| Contrat et embauche | Contrat généré, signé par le candidat, validé par la RH. À la validation : l'employé est créé (matricule `EMPxxxx`) ou son ancien poste est libéré et son ancien contrat passe à `rompu` ; le nouveau poste devient occupé ; l'employé devient manager du département si le poste l'est. |
+
+### Achats, stock et réclamations
+
+- **Demande d'achat** : ouverte à tout employé, chaque ligne a un article et une quantité d'au moins 1.
+  - Le **supérieur** (manager du département) valide ; si le demandeur est lui-même ce manager, c'est la direction.
+    Personne ne valide sa propre demande ; la demande du directeur est validée d'office.
+  - **Matière première** : lancée directement par le service achats, sans validation du supérieur.
+    Matière première et article hors matière première ne se mélangent pas dans une même demande.
+- **Stock** : contrôlé avant tout achat. Ce qui est disponible est servi sans achat et sorti du stock ; si tout l'est, la demande est
+  « satisfaite par le stock », sinon on passe à la consultation. Un refus ultérieur remet les quantités servies en stock.
+  Le stock ne peut jamais être négatif ; il y a deux stocks, **utilisable** et **quarantaine**.
+- **Consultation** : au moins **3 offres** (paramétrable), une par fournisseur et par demande, avec prix par ligne,
+  délai de livraison et délai de paiement. Le système propose la meilleure offre (comparaison sur le **montant total**, critères
+  dans l'ordre de priorité, écarts sous les seuils = égalité, puis prix, livraison la plus rapide, paiement le plus long).
+  Retenir une autre offre exige une **justification**.
+- **Validations** : jusqu'au **seuil (100 000 Ar, paramétrable)** → chef comptable ; strictement au-dessus → **directeur financier**
+  obligatoire ; puis la direction générale tranche en dernier ressort et **émet le bon de commande**. Tout refus exige un motif.
+- **Réception** : surplus (au-delà du reliquat) ni accepté ni payé, avec bon de retour ; non conforme → refusé, bon de retour ;
+  substitution ou douteux → quarantaine, à libérer ou à renvoyer ; livraison partielle → reliquat. Un écart entre le BL et le BR est signalé.
+  Le bon de commande est « reçu » seulement quand le reliquat est nul et que rien n'est en quarantaine.
+- **Paiement** (finance) : possible seulement si les quatre contrôles passent : marchandise arrivée, facture existante, montant égal à
+  ce qui a été commandé **et reçu**, aucune réclamation ouverte (blocage paramétrable).
+- **Réclamation** : depuis une ligne de commande, tant que le bon n'est pas payé. Causes : mauvaise qualité, retard de livraison,
+  anomalie. Une mauvaise qualité déclenche un **bon de retour** et sort la quantité du stock. Envoi par e-mail au fournisseur.
+
+### Points à valider avec l'équipe
+
+Blocage du paiement pendant une réclamation (activé par défaut) ; application du seuil à tous les types d'achat (oui par défaut) ;
+sens du mot « bande » dans les notes d'origine (non interprété). Voir [`TODO2.md`](TODO2.md).
+
+---
+
 ## 4. Écarts par rapport au MCD d'origine (et pourquoi)
 
 | Changement | Raison |
