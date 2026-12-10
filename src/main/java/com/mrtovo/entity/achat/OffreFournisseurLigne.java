@@ -26,4 +26,7 @@ public class OffreFournisseurLigne {
     private DemandeAchatLigne ligne;
 
     private BigDecimal prixUnitaire;
+
+    /** Quantité que le fournisseur peut livrer (null = non renseignée, offre saisie avant cette évolution). */
+    private Integer quantiteDisponible;
 }

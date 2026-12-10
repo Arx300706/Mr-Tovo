@@ -29,6 +29,15 @@ public class NotificationService {
     }
 
     @Transactional
+    public void notifierFournisseur(com.mrtovo.entity.achat.Fournisseur fournisseur, String message, String lien) {
+        Notification n = new Notification();
+        n.setFournisseur(fournisseur);
+        n.setMessage(message);
+        n.setLien(lien);
+        repository.save(n);
+    }
+
+    @Transactional
     public void notifierEmploye(Employe employe, String message, String lien) {
         if (employe == null) {
             return;
@@ -43,7 +52,7 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public List<Notification> lister(UtilisateurConnecte u) {
         if (u.estFournisseur()) {
-            return List.of();
+            return repository.findByFournisseurIdOrderByDateCreationDesc(u.getId());
         }
         return u.estCandidat()
                 ? repository.findByCompteIdOrderByDateCreationDesc(u.getId())
@@ -53,7 +62,7 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public long nonLues(UtilisateurConnecte u) {
         if (u.estFournisseur()) {
-            return 0;
+            return repository.countByFournisseurIdAndLueFalse(u.getId());
         }
         return u.estCandidat()
                 ? repository.countByCompteIdAndLueFalse(u.getId())
@@ -77,7 +86,7 @@ public class NotificationService {
 
     private boolean appartientA(Notification n, UtilisateurConnecte u) {
         if (u.estFournisseur()) {
-            return false;
+            return n.getFournisseur() != null && Objects.equals(n.getFournisseur().getId(), u.getId());
         }
         return u.estCandidat()
                 ? n.getCompte() != null && Objects.equals(n.getCompte().getId(), u.getId())

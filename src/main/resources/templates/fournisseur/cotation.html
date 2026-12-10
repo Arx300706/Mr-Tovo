@@ -9,25 +9,26 @@
         <div class="entete-page">
             <div>
                 <h1 th:text="'Demande de cotation ' + ${demande.reference}">Demande de cotation</h1>
-                <p th:text="${demande.objet}"></p>
+                <p th:text="${demande.objet} + ' — livraison souhaitée : ' + ${demande.dateSouhaitee != null ? #temporals.format(demande.dateSouhaitee, 'dd/MM/yyyy') : 'non précisée'}"></p>
             </div>
             <a class="bouton secondaire" th:href="@{/fournisseur}">Retour</a>
         </div>
 
         <div class="carte tableau-conteneur">
-            <h2>Articles demandés</h2>
+            <h2>Articles et quantités demandés</h2>
             <table>
-                <thead><tr><th>Article</th><th class="nombre">Quantité</th><th class="nombre" th:if="${monOffre != null}">Votre prix unitaire</th></tr></thead>
+                <thead><tr><th>Article</th><th class="nombre">Quantité à acheter</th><th class="nombre" th:if="${monOffre != null}">Disponible</th><th class="nombre" th:if="${monOffre != null}">Votre prix unitaire</th></tr></thead>
                 <tbody>
                 <th:block th:each="l : ${demande.lignes}">
                     <tr th:if="${l.quantiteAAcheter > 0}">
                         <td th:text="${l.article.designation}"></td>
                         <td class="nombre" th:text="${l.quantiteAAcheter} + ' ' + ${l.article.unite}"></td>
-                        <td class="nombre" th:if="${monOffre != null}">
-                            <th:block th:each="ol : ${monOffre.lignes}" th:if="${ol.ligne.id == l.id}">
-                                <span th:replace="~{fragments/layout :: montant(${ol.prixUnitaire})}"></span>
+                        <th:block th:if="${monOffre != null}">
+                            <th:block th:each="ol : ${monOffre.lignes}">
+                                <td class="nombre" th:if="${ol.ligne.id == l.id}" th:text="${ol.quantiteDisponible ?: '—'}"></td>
+                                <td class="nombre" th:if="${ol.ligne.id == l.id}"><span th:replace="~{fragments/layout :: montant(${ol.prixUnitaire})}"></span></td>
                             </th:block>
-                        </td>
+                        </th:block>
                     </tr>
                 </th:block>
                 </tbody>
@@ -35,45 +36,63 @@
         </div>
 
         <div class="carte" th:if="${monOffre != null}">
-            <h2>Votre proforma</h2>
+            <h2>Votre offre envoyée au service achats</h2>
             <dl class="fiche">
                 <dt>Montant total</dt><dd><span th:replace="~{fragments/layout :: montant(${monOffre.montantTotal})}"></span></dd>
                 <dt>Délai de livraison</dt><dd th:text="${monOffre.delaiLivraison} + ' jours'"></dd>
                 <dt>Délai de paiement</dt><dd th:text="${monOffre.delaiPaiement} + ' jours'"></dd>
+                <dt>N° de proforma</dt><dd th:text="${monOffre.referenceProforma}"></dd>
                 <dt th:if="${monOffre.validiteJours != null}">Validité</dt><dd th:if="${monOffre.validiteJours != null}" th:text="${monOffre.validiteJours} + ' jours'"></dd>
-                <dt th:if="${monOffre.referenceProforma}">N° de proforma</dt><dd th:if="${monOffre.referenceProforma}" th:text="${monOffre.referenceProforma}"></dd>
+                <dt>Proforma PDF</dt>
+                <dd><a th:if="${monOffre.aProforma()}" th:href="@{/fournisseur/cotations/{id}/proforma(id=${demande.id})}" target="_blank" th:text="${monOffre.proformaNom}"></a></dd>
+                <dt>Validité de l'offre</dt>
+                <dd th:text="${monOffre.estValide()} ? 'Offre complète : prise en compte dans la comparaison.' : 'Quantité disponible insuffisante : offre non comparée.'"></dd>
             </dl>
+            <p class="doux">Une offre envoyée ne peut plus être modifiée.</p>
         </div>
 
-        <div class="carte" th:if="${monOffre == null and ouverte}">
-            <h2>Déposer votre proforma</h2>
-            <form th:action="@{/fournisseur/cotations/{id}(id=${demande.id})}" method="post">
+        <div class="message info" th:if="${cotation.estRefusee()}"
+             th:text="'Vous avez refusé cette demande de cotation : ' + ${cotation.motifRefus}"></div>
+
+        <div class="carte" th:if="${monOffre == null and ouverte and !cotation.estRefusee()}">
+            <h2>Envoyer mon offre</h2>
+            <form th:action="@{/fournisseur/cotations/{id}(id=${demande.id})}" method="post" enctype="multipart/form-data">
                 <input th:replace="~{fragments/layout :: csrf}">
                 <div class="ligne">
-                    <div class="champ"><label>N° de proforma <span class="facultatif">(facultatif)</span></label><input type="text" name="referenceProforma"></div>
+                    <div class="champ"><label>N° de proforma</label><input type="text" name="referenceProforma" required></div>
                     <div class="champ"><label>Validité (jours) <span class="facultatif">(facultatif)</span></label><input type="number" name="validiteJours" min="1"></div>
                     <div class="champ"><label>Délai de livraison (jours)</label><input type="number" name="delaiLivraison" min="0" required></div>
                     <div class="champ"><label>Délai de paiement (jours)</label><input type="number" name="delaiPaiement" min="0" required></div>
                 </div>
                 <div class="tableau-conteneur">
                     <table>
-                        <thead><tr><th>Article</th><th class="nombre">Quantité</th><th class="nombre">Prix unitaire (Ar)</th></tr></thead>
+                        <thead><tr><th>Article</th><th class="nombre">Quantité demandée</th><th class="nombre">Quantité disponible</th><th class="nombre">Prix unitaire (Ar)</th></tr></thead>
                         <tbody>
                         <th:block th:each="l : ${demande.lignes}">
                             <tr th:if="${l.quantiteAAcheter > 0}">
                                 <td th:text="${l.article.designation}"></td>
                                 <td class="nombre" th:text="${l.quantiteAAcheter} + ' ' + ${l.article.unite}"></td>
+                                <td class="nombre"><input type="number" min="0" th:name="'disponible[' + ${l.id} + ']'" th:value="${l.quantiteAAcheter}" required></td>
                                 <td class="nombre"><input type="number" min="0" step="any" th:name="'prix[' + ${l.id} + ']'" required></td>
                             </tr>
                         </th:block>
                         </tbody>
                     </table>
                 </div>
+                <div class="champ"><label>Facture proforma (PDF, 5 Mo maximum)</label><input type="file" name="proforma" accept="application/pdf,.pdf" required></div>
                 <div class="champ"><label>Conditions, observations <span class="facultatif">(facultatif)</span></label><textarea name="commentaire" rows="2"></textarea></div>
-                <button type="submit" class="bouton">Envoyer ma proforma</button>
+                <button type="submit" class="bouton">Envoyer mon offre au service achats</button>
+            </form>
+
+            <form th:action="@{/fournisseur/cotations/{id}/refuser(id=${demande.id})}" method="post" style="margin-top:1.5rem"
+                  data-confirmer="Refuser cette demande de cotation ?">
+                <input th:replace="~{fragments/layout :: csrf}">
+                <div class="champ"><label>Vous ne pouvez pas répondre ? Refuser la demande <span class="facultatif">(motif obligatoire)</span></label>
+                    <textarea name="motif" rows="2" required></textarea></div>
+                <button type="submit" class="bouton danger">Refuser la demande de cotation</button>
             </form>
         </div>
-        <div class="message info" th:if="${monOffre == null and !ouverte}">Cette consultation est clôturée : elle n'accepte plus de proforma.</div>
+        <div class="message info" th:if="${monOffre == null and !ouverte and !cotation.estRefusee()}">Cette consultation est clôturée : elle n'accepte plus d'offre.</div>
     </main>
 </div>
 </body>

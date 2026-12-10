@@ -49,6 +49,22 @@ public class OffreFournisseur {
     /** Durée de validité de la proforma, en jours (facultatif). */
     private Integer validiteJours;
 
+    /** Proforma PDF jointe par le fournisseur. */
+    private String proformaNom;
+
+    @Column(columnDefinition = "bytea")
+    private byte[] proformaPdf;
+
+    public boolean aProforma() {
+        return proformaPdf != null && proformaPdf.length > 0;
+    }
+
+    /** Valide : le fournisseur peut livrer toute la quantité à acheter sur chaque ligne (offres anciennes : valides). */
+    public boolean estValide() {
+        return lignes.stream().noneMatch(l -> l.getQuantiteDisponible() != null
+                && l.getQuantiteDisponible() < l.getLigne().getQuantiteAAcheter());
+    }
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime dateSaisie;

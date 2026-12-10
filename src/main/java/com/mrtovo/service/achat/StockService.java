@@ -29,6 +29,7 @@ public class StockService {
     public static final String LIBERATION = "LIBERATION";
     public static final String RETOUR_FOURNISSEUR = "RETOUR_FOURNISSEUR";
 
+    private final com.mrtovo.repository.achat.CategorieArticleRepository categorieRepository;
     private final ArticleRepository articleRepository;
     private final MouvementStockRepository mouvementRepository;
 
@@ -52,6 +53,10 @@ public class StockService {
         a.setLibelle(f.getLibelle().trim());
         a.setUnite(f.getUnite().trim());
         a.setEstMatierePremiere(f.isEstMatierePremiere());
+        if (f.getIdCategorie() != null) {
+            a.setCategorie(categorieRepository.findById(f.getIdCategorie())
+                    .orElseThrow(() -> new RegleMetierException("Catégorie introuvable")));
+        }
         articleRepository.save(a);
         if (f.getStockInitial() != null && f.getStockInitial() > 0) {
             mouvement(a.getId(), MouvementStock.UTILISABLE, f.getStockInitial(), ENTREE_INITIALE, "Création de l'article", u);

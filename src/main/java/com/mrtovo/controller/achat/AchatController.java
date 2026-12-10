@@ -45,6 +45,7 @@ public class AchatController {
     @GetMapping("/achat/stock")
     public String stock(Model model) {
         model.addAttribute("articles", stockService.articles());
+        model.addAttribute("categories", fournisseurService.categories());
         model.addAttribute("journal", stockService.journal());
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", new ArticleForm());
@@ -76,6 +77,7 @@ public class AchatController {
     @GetMapping("/achat/fournisseurs")
     public String fournisseurs(Model model) {
         model.addAttribute("fournisseurs", fournisseurService.lister());
+        model.addAttribute("categories", fournisseurService.categories());
         if (!model.containsAttribute("form")) {
             model.addAttribute("form", new FournisseurForm());
         }
@@ -90,6 +92,14 @@ public class AchatController {
         }
         fournisseurService.creer(form);
         redirect.addFlashAttribute("succes", "Fournisseur « " + form.getNom() + " » ajouté.");
+        return "redirect:/achat/fournisseurs";
+    }
+
+    @PostMapping("/achat/fournisseurs/{id}/categories")
+    public String categoriesFournisseur(@PathVariable Integer id, @RequestParam(required = false) java.util.List<Integer> idCategories,
+                                        RedirectAttributes redirect) {
+        fournisseurService.definirCategories(id, idCategories);
+        redirect.addFlashAttribute("succes", "Catégories du fournisseur mises à jour.");
         return "redirect:/achat/fournisseurs";
     }
 

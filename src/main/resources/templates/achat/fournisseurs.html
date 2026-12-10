@@ -9,20 +9,32 @@
         <div class="entete-page">
             <div>
                 <h1>Fournisseurs</h1>
-                <p>Au moins trois fournisseurs sont consultés pour chaque achat.</p>
+                <p>Au moins trois fournisseurs compatibles (selon leurs catégories) sont consultés pour chaque achat.</p>
             </div>
         </div>
 
         <div class="carte tableau-conteneur">
             <table>
-                <thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>Adresse</th><th>Actif</th><th></th></tr></thead>
+                <thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>Adresse</th><th>Catégories commercialisées</th><th>Actif</th><th></th></tr></thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(fournisseurs)}"><td colspan="6" class="vide">Aucun fournisseur.</td></tr>
+                <tr th:if="${#lists.isEmpty(fournisseurs)}"><td colspan="7" class="vide">Aucun fournisseur.</td></tr>
                 <tr th:each="f : ${fournisseurs}">
                     <td th:text="${f.nom}"></td>
                     <td th:text="${f.email ?: '—'}"></td>
                     <td th:text="${f.telephone ?: '—'}"></td>
                     <td th:text="${f.adresse ?: '—'}"></td>
+                    <td>
+                        <form th:action="@{/achat/fournisseurs/{id}/categories(id=${f.id})}" method="post">
+                            <input th:replace="~{fragments/layout :: csrf}">
+                            <div class="choix">
+                                <label th:each="c : ${categories}">
+                                    <input type="checkbox" name="idCategories" th:value="${c.id}" th:checked="${f.categories.contains(c)}">
+                                    <span th:text="${c.libelle}"></span>
+                                </label>
+                            </div>
+                            <button type="submit" class="bouton petit secondaire">Enregistrer</button>
+                        </form>
+                    </td>
                     <td th:text="${f.estActif ? 'Oui' : 'Non'}"></td>
                     <td>
                         <form th:action="@{/achat/fournisseurs/{id}/basculer(id=${f.id})}" method="post">
@@ -67,6 +79,16 @@
                     <div class="aide">Avec ce mot de passe, le fournisseur se connecte avec son e-mail et dépose lui-même ses proformas.</div>
                     <div class="erreur-champ" th:errors="*{motDePasse}"></div>
                 </div>
+            </div>
+            <div class="champ">
+                <label>Catégories d'articles commercialisées</label>
+                <div class="choix">
+                    <label th:each="c : ${categories}">
+                        <input type="checkbox" name="idCategories" th:value="${c.id}">
+                        <span th:text="${c.libelle}"></span>
+                    </label>
+                </div>
+                <div class="aide">Seuls les fournisseurs compatibles avec les articles à acheter sont proposés pour une demande de cotation.</div>
             </div>
             <button type="submit" class="bouton">Ajouter le fournisseur</button>
         </form>

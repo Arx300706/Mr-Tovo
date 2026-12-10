@@ -23,7 +23,7 @@ public class PortailFournisseurController {
 
     @GetMapping
     public String accueil(@AuthenticationPrincipal UtilisateurConnecte u, Model model) {
-        model.addAttribute("cotations", portail.cotationsAttendues(u.getId()));
+        model.addAttribute("cotations", portail.mesCotations(u.getId()));
         model.addAttribute("offres", portail.mesOffres(u.getId()));
         model.addAttribute("commandes", portail.mesCommandes(u.getId()));
         model.addAttribute("reclamations", portail.mesReclamations(u.getId()));
@@ -35,8 +35,10 @@ public class PortailFournisseurController {
     @GetMapping("/cotations/{idDemande}")
     public String cotation(@PathVariable Integer idDemande, @AuthenticationPrincipal UtilisateurConnecte u, Model model) {
         var cotation = portail.cotation(idDemande, u.getId());
+        portail.marquerConsultee(idDemande, u.getId());
         model.addAttribute("demande", cotation.getDemande());
         model.addAttribute("monOffre", portail.monOffre(idDemande, u.getId()));
+        model.addAttribute("cotation", cotation);
         model.addAttribute("ouverte", cotation.getDemande().statutEst("consultation fournisseurs"));
         return "fournisseur/cotation";
     }
@@ -47,6 +49,23 @@ public class PortailFournisseurController {
         portail.deposer(idDemande, u.getId(), form);
         redirect.addFlashAttribute("succes", "Votre proforma est enregistrée : le service achats l'étudie.");
         return "redirect:/fournisseur/cotations/" + idDemande;
+    }
+
+    @PostMapping("/cotations/{idDemande}/refuser")
+    public String refuserCotation(@PathVariable Integer idDemande, @RequestParam(required = false) String motif,
+                                  @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
+        portail.refuserCotation(idDemande, u.getId(), motif);
+        redirect.addFlashAttribute("succes", "Demande de cotation refusée : le service achats est prévenu.");
+        return "redirect:/fournisseur/cotations/" + idDemande;
+    }
+
+    @GetMapping("/cotations/{idDemande}/proforma")
+    public org.springframework.http.ResponseEntity<byte[]> proforma(@PathVariable Integer idDemande, @AuthenticationPrincipal UtilisateurConnecte u) {
+        var offre = portail.monOffre(idDemande, u.getId());
+        if (offre == null) {
+            throw new com.mrtovo.exception.RessourceIntrouvableException("Proforma introuvable");
+        }
+        return DemandeAchatController.pdf(offre);
     }
 
     // ---------------------------------------------------------------- Commandes

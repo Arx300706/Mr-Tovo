@@ -79,7 +79,8 @@ Employés (connexion avec le **matricule**, mot de passe `1234`) :
 **Fournisseurs** (connexion avec l'**e-mail** du fournisseur, mot de passe `1234`) : `commercial@gmm.example.mg`,
 `ventes@agrodistrib.example.mg`, `contact@papeterie-centrale.example.mg`, `devis@infoplus.example.mg`,
 `commande@mobilierpro.example.mg`, `devis@techdistribution.example.mg`, `commercial@digitalsolutions.example.mg`. Le fournisseur arrive sur son espace (`/fournisseur`) et ne voit que ses propres données.
-Le service achats peut donner un accès à un nouveau fournisseur (e-mail + mot de passe) depuis `/achat/fournisseurs`.
+Le service achats peut donner un accès à un nouveau fournisseur (e-mail + mot de passe) et fixer ses catégories depuis `/achat/fournisseurs`.
+Fournisseurs informatiques : Info Plus, Tech Distribution, Digital Solutions (le dernier couvre aussi papeterie et mobilier).
 
 Candidats : le compte (e-mail + mot de passe) est créé au moment de la candidature.
 
@@ -156,7 +157,7 @@ Workflow (voir [`TODO2.md`](TODO2.md)) : **demande d'achat → validation du sup
 |-------|-----|-------|
 | Exprimer un besoin d'achat | tout employé (le service achats saisit aussi les demandes reçues par e-mail) | `/espace/achats` |
 | Valider la demande | manager du département (la direction si le demandeur est lui-même le manager) | `/manager/achats` |
-| Contrôler le stock, **envoyer la demande de cotation** à au moins 3 fournisseurs, saisir leurs proformas, retenir un fournisseur | service achats (`ACH`) | `/achat/demandes` |
+| Contrôler le stock, **envoyer la demande de cotation** à au moins 3 fournisseurs compatibles, suivre leurs réponses, consulter les offres reçues, retenir un fournisseur | service achats (`ACH`) | `/achat/demandes` |
 | Valider l'achat | **chef comptable** jusqu'au seuil, **directeur financier** au-dessus | `/finance/achats` |
 | Trancher en dernier ressort, émettre le BC | direction générale | `/directeur/achats` |
 | Réceptionner (BR/BL) | **magasinier** | `/achat/commandes/{id}/reception` |
@@ -171,12 +172,18 @@ Règles importantes :
 - **Seuil** : 100 000 Ar par défaut, paramétrable ; « jusqu'au seuil » = chef comptable, strictement au-dessus = directeur financier.
 - **Stock** : ce qui est disponible est servi sans achat (et sorti du stock) ; si tout l'est, la demande est « satisfaite par le stock ».
   Un refus ultérieur remet les quantités servies en stock.
-- **Demande de cotation** : le service achats choisit **au moins 3 fournisseurs** (paramétrable) et leur envoie la demande
-  (articles et quantités à acheter, par e-mail si la messagerie est configurée, sinon à transmettre à la main). Chaque fournisseur
-  répond avec sa proforma, **par e-mail, sur papier ou autrement** ; le service achats la saisit **ligne par ligne** (prix unitaire,
-  délais de livraison et de paiement) en indiquant le canal de réponse. Une offre ne peut être saisie que pour un fournisseur
-  qui a reçu la demande de cotation.
-- **Meilleure offre** (`SelectionFournisseur`) : comparaison sur le **montant total**. Les critères sont examinés dans l'ordre de priorité
+- **Catégories** : chaque article a une catégorie (informatique, papeterie et fournitures, mobilier, matière première) et chaque
+  fournisseur est associé aux catégories qu'il commercialise (`/achat/fournisseurs`). Seuls les fournisseurs **compatibles** avec les
+  articles à acheter sont proposés pour une demande de cotation ; un article sans catégorie ne limite pas le choix.
+- **Demande de cotation** : le service achats choisit **au moins 3 fournisseurs compatibles** (minimum paramétré par le DAF). Chacun reçoit
+  les articles, les quantités à acheter et la date souhaitée, par notification dans son espace et par e-mail si la messagerie est configurée.
+- **Offres : saisies par les fournisseurs, jamais par le service achats.** Dans son espace, le fournisseur renseigne la quantité disponible,
+  le prix unitaire, les délais de livraison et de paiement, le numéro de proforma et joint son **PDF** (5 Mo max), puis envoie son offre ;
+  il peut aussi **refuser** la demande (motif obligatoire). Une offre envoyée n'est plus modifiable et le service achats ne peut que la consulter.
+  Une offre est **valide** si la quantité disponible couvre la quantité à acheter sur chaque ligne ; les offres non valides sont signalées et ne sont pas comparées.
+- **Suivi** : pour chaque fournisseur consulté, le service achats voit « demande envoyée », « en attente de réponse » (le fournisseur a ouvert la
+  demande), « offre reçue » ou « demande refusée », avec le nombre d'offres valides reçues sur le minimum requis. Le choix n'est possible qu'à partir du minimum.
+- **Meilleure offre** (`SelectionFournisseur`, sur les offres valides reçues) : comparaison sur le **montant total**. Les critères sont examinés dans l'ordre de priorité
   (prix, livraison, paiement par défaut) ; deux offres dont l'écart est sous le seuil paramétré sont « à égalité » et on passe au critère
   suivant. À égalité complète : prix le plus bas, puis livraison la plus rapide, puis paiement le plus long.
   Choisir une autre offre que celle proposée exige une justification.
@@ -239,9 +246,10 @@ Code : `entity/achat`, `repository/achat`, `service/achat`, `controller/achat`, 
 - **Stock** : contrôlé avant tout achat. Ce qui est disponible est servi sans achat et sorti du stock ; si tout l'est, la demande est
   « satisfaite par le stock », sinon on passe à la consultation. Un refus ultérieur remet les quantités servies en stock.
   Le stock ne peut jamais être négatif ; il y a deux stocks, **utilisable** et **quarantaine**.
-- **Consultation** : le service achats choisit au moins **3 fournisseurs** (paramétrable) et leur envoie la **demande de cotation** ;
-  chaque fournisseur répond avec sa proforma (e-mail, papier ou autre), saisie **ligne par ligne** : une offre par fournisseur
-  consulté et par demande, avec prix par ligne, délai de livraison et délai de paiement. Le système compare les offres saisies et propose la meilleure offre (comparaison sur le **montant total**, critères
+- **Consultation** : le service achats choisit au moins **3 fournisseurs compatibles** (selon leurs catégories ; minimum paramétrable) et leur
+  envoie la **demande de cotation** (articles, quantités, date souhaitée). Chaque fournisseur dépose lui-même son offre dans son espace
+  (quantité disponible, prix, délais, n° et PDF de proforma) ou refuse la demande ; le service achats ne saisit ni ne modifie aucun prix.
+  Dès le minimum d'offres valides reçu, le système compare les offres et propose la meilleure (comparaison sur le **montant total**, critères
   dans l'ordre de priorité, écarts sous les seuils = égalité, puis prix, livraison la plus rapide, paiement le plus long).
   Retenir une autre offre exige une **justification**.
 - **Validations** : jusqu'au **seuil (100 000 Ar, paramétrable)** → chef comptable ; strictement au-dessus → **directeur financier**

@@ -11,6 +11,10 @@ public interface NotificationRepository extends JpaRepository<Notification, Inte
 
     List<Notification> findByEmployeIdOrderByDateCreationDesc(Integer idEmploye);
 
+    List<Notification> findByFournisseurIdOrderByDateCreationDesc(Integer idFournisseur);
+
+    long countByFournisseurIdAndLueFalse(Integer idFournisseur);
+
     long countByCompteIdAndLueFalse(Integer idCompte);
 
     long countByEmployeIdAndLueFalse(Integer idEmploye);

@@ -46,7 +46,7 @@ public class PortailFournisseurService {
     @Transactional(readOnly = true)
     public List<DemandeCotation> cotationsAttendues(Integer idFournisseur) {
         return cotationRepository.findByFournisseurIdOrderByDateEnvoiDesc(idFournisseur).stream()
-                .filter(c -> c.getDemande().statutEst(StatutDemandeAchat.CONSULTATION))
+                .filter(c -> c.getDemande().statutEst(StatutDemandeAchat.CONSULTATION) && !c.estRefusee())
                 .filter(c -> !offreRepository.existsByDemandeIdAndFournisseurId(c.getDemande().getId(), idFournisseur))
                 .toList();
     }
@@ -68,6 +68,20 @@ public class PortailFournisseurService {
     public OffreFournisseur monOffre(Integer idDemande, Integer idFournisseur) {
         return offreRepository.findByFournisseurIdOrderByDateSaisieDesc(idFournisseur).stream()
                 .filter(o -> o.getDemande().getId().equals(idDemande)).findFirst().orElse(null);
+    }
+
+    /** Toutes mes demandes de cotation, avec leur état. */
+    @Transactional(readOnly = true)
+    public List<DemandeCotation> mesCotations(Integer idFournisseur) {
+        return cotationRepository.findByFournisseurIdOrderByDateEnvoiDesc(idFournisseur);
+    }
+
+    public void marquerConsultee(Integer idDemande, Integer idFournisseur) {
+        consultationService.marquerConsultee(idDemande, idFournisseur);
+    }
+
+    public void refuserCotation(Integer idDemande, Integer idFournisseur, String motif) {
+        consultationService.refuserCotation(idDemande, idFournisseur, motif);
     }
 
     public OffreFournisseur deposer(Integer idDemande, Integer idFournisseur, OffreForm f) {

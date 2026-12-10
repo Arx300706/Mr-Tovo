@@ -24,4 +24,7 @@ public class FournisseurForm {
 
     @jakarta.validation.constraints.Pattern(regexp = "^$|.{4,60}", message = "4 à 60 caractères")
     private String motDePasse;
+
+    /** Catégories d'articles commercialisées. */
+    private java.util.List<Integer> idCategories = new java.util.ArrayList<>();
 }

@@ -17,6 +17,7 @@ import java.util.List;
 public class FournisseurService {
 
     private final FournisseurRepository repository;
+    private final com.mrtovo.repository.achat.CategorieArticleRepository categorieRepository;
     private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     @Transactional(readOnly = true)
@@ -43,7 +44,47 @@ public class FournisseurService {
             }
             fournisseur.setMotDePasse(passwordEncoder.encode(f.getMotDePasse().trim()));
         }
+        fournisseur.setCategories(categories(f.getIdCategories()));
         return repository.save(fournisseur);
+    }
+
+    @Transactional(readOnly = true)
+    public List<com.mrtovo.entity.achat.CategorieArticle> categories() {
+        return categorieRepository.findAllByOrderByLibelleAsc();
+    }
+
+    private java.util.Set<com.mrtovo.entity.achat.CategorieArticle> categories(List<Integer> ids) {
+        java.util.Set<com.mrtovo.entity.achat.CategorieArticle> resultat = new java.util.LinkedHashSet<>();
+        if (ids != null) {
+            ids.stream().filter(java.util.Objects::nonNull).distinct()
+                    .forEach(id -> resultat.add(categorieRepository.findById(id)
+                            .orElseThrow(() -> new RegleMetierException("Catégorie introuvable"))));
+        }
+        return resultat;
+    }
+
+    /** Remplace les catégories commercialisées par le fournisseur. */
+    public void definirCategories(Integer id, List<Integer> idCategories) {
+        Fournisseur f = repository.findById(id).orElseThrow(() -> new RessourceIntrouvableException("Fournisseur introuvable"));
+        f.setCategories(categories(idCategories));
+    }
+
+    /**
+     * Fournisseurs actifs compatibles avec la demande : ils commercialisent la catégorie de chaque article
+     * à acheter (un article sans catégorie ne limite pas le choix).
+     */
+    @Transactional(readOnly = true)
+    public List<Fournisseur> compatibles(com.mrtovo.entity.achat.DemandeAchat d) {
+        java.util.Set<Integer> idsCategories = categoriesRequises(d);
+        return repository.findByEstActifTrueOrderByNomAsc().stream().filter(f -> f.couvre(idsCategories)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Set<Integer> categoriesRequises(com.mrtovo.entity.achat.DemandeAchat d) {
+        java.util.Set<Integer> ids = new java.util.LinkedHashSet<>();
+        d.getLignes().stream().filter(l -> l.getQuantiteAAcheter() > 0 && l.getArticle().getCategorie() != null)
+                .forEach(l -> ids.add(l.getArticle().getCategorie().getId()));
+        return ids;
     }
 
     public void basculerActif(Integer id) {

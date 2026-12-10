@@ -34,6 +34,35 @@ public class DemandeCotation {
 
     private String emailStatut;
 
+    public static final String ENVOYEE = "ENVOYEE";
+    public static final String REFUSEE = "REFUSEE";
+
+    /** ENVOYEE ou REFUSEE (le fournisseur a décliné la demande). */
+    private String statut = ENVOYEE;
+
+    @Column(columnDefinition = "text")
+    private String motifRefus;
+
+    /** Première ouverture de la demande par le fournisseur. */
+    private LocalDateTime dateConsultation;
+
+    private LocalDateTime dateReponse;
+
+    public boolean estRefusee() {
+        return REFUSEE.equals(statut);
+    }
+
+    /** Suivi lisible par le service achats : envoyée, en attente de réponse, offre reçue ou refusée. */
+    public String libelleSuivi(boolean offreRecue) {
+        if (estRefusee()) {
+            return "Demande refusée";
+        }
+        if (offreRecue) {
+            return "Offre reçue";
+        }
+        return dateConsultation != null ? "En attente de réponse" : "Demande envoyée";
+    }
+
     @CreationTimestamp
     @Column(updatable = false)
     private LocalDateTime dateEnvoi;

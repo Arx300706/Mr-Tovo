@@ -39,6 +39,9 @@
             Mes consultations, commandes et réclamations
             <span th:replace="~{fragments/layout :: pastille(${(badges['fournisseurCotations'] ?: 0) + (badges['fournisseurCommandes'] ?: 0) + (badges['fournisseurReclamations'] ?: 0)})}"></span>
         </a>
+        <a th:href="@{/notifications}" th:classappend="${pageCourante == '/notifications'} ? 'actif'">
+            Notifications <span th:replace="~{fragments/layout :: pastille(${badges['notifications']})}"></span>
+        </a>
     </th:block>
 
     <!-- Employé -->

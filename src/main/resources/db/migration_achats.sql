@@ -426,3 +426,83 @@ FROM (VALUES
     ('Digital Solutions', 'commercial@digitalsolutions.example.mg', '+261 20 22 000 07', 'Antananarivo')
 ) AS v (nom, email, tel, adresse)
 WHERE NOT EXISTS (SELECT 1 FROM fournisseur f WHERE f.nom = v.nom);
+
+-- =================================================================
+-- 9. ÉVOLUTION : catégories d'articles et de fournisseurs, offres déposées par les fournisseurs,
+--    suivi des demandes de cotation, notifications aux fournisseurs
+-- =================================================================
+
+-- 9.1 Catégories d'articles ; chaque fournisseur est associé aux catégories qu'il commercialise
+CREATE TABLE IF NOT EXISTS categorie_article (
+    id_categorie_article SERIAL PRIMARY KEY,
+    libelle              VARCHAR(100) NOT NULL UNIQUE
+);
+INSERT INTO categorie_article (libelle) VALUES
+    ('Informatique'), ('Papeterie et fournitures'), ('Mobilier'), ('Matière première')
+ON CONFLICT (libelle) DO NOTHING;
+
+ALTER TABLE article ADD COLUMN IF NOT EXISTS id_categorie_article INT REFERENCES categorie_article (id_categorie_article);
+UPDATE article a SET id_categorie_article = c.id_categorie_article
+FROM categorie_article c
+WHERE a.id_categorie_article IS NULL
+  AND c.libelle = CASE
+        WHEN a.est_matiere_premiere THEN 'Matière première'
+        WHEN a.code LIKE 'INF-%' THEN 'Informatique'
+        WHEN a.code LIKE 'MOB-%' THEN 'Mobilier'
+        WHEN a.code LIKE 'FOU-%' THEN 'Papeterie et fournitures'
+        ELSE NULL END;
+
+CREATE TABLE IF NOT EXISTS fournisseur_categorie (
+    id_fournisseur       INT NOT NULL REFERENCES fournisseur (id_fournisseur) ON DELETE CASCADE,
+    id_categorie_article INT NOT NULL REFERENCES categorie_article (id_categorie_article),
+    PRIMARY KEY (id_fournisseur, id_categorie_article)
+);
+
+-- Un troisième fournisseur de matières premières (le minimum est de 3 fournisseurs compatibles)
+INSERT INTO fournisseur (nom, email, telephone, adresse, mot_de_passe)
+SELECT 'Moulins du Vakinankaratra', 'commercial@moulins-vakina.example.mg', '+261 20 22 000 08', 'Antsirabe',
+       '$2a$10$MXtT2ytIiLunRC7.cXWG4eb3XNCy/5WWlA8oLrq8zIHBRvEbFLL/i'
+WHERE NOT EXISTS (SELECT 1 FROM fournisseur WHERE nom = 'Moulins du Vakinankaratra');
+
+-- Catégories de la démonstration (seulement pour les fournisseurs encore sans catégorie)
+INSERT INTO fournisseur_categorie (id_fournisseur, id_categorie_article)
+SELECT f.id_fournisseur, c.id_categorie_article
+FROM (VALUES
+    ('Grands Moulins de Madagascar', 'Matière première'),
+    ('Agro Distribution', 'Matière première'),
+    ('Moulins du Vakinankaratra', 'Matière première'),
+    ('Papeterie Centrale', 'Papeterie et fournitures'),
+    ('Papeterie Centrale', 'Mobilier'),
+    ('Info Plus', 'Informatique'),
+    ('Info Plus', 'Papeterie et fournitures'),
+    ('Tech Distribution', 'Informatique'),
+    ('Tech Distribution', 'Papeterie et fournitures'),
+    ('Digital Solutions', 'Informatique'),
+    ('Digital Solutions', 'Papeterie et fournitures'),
+    ('Digital Solutions', 'Mobilier'),
+    ('Mobilier Pro', 'Mobilier')
+) AS v (fournisseur, categorie)
+JOIN fournisseur f ON f.nom = v.fournisseur
+JOIN categorie_article c ON c.libelle = v.categorie
+WHERE NOT EXISTS (SELECT 1 FROM fournisseur_categorie fc WHERE fc.id_fournisseur = f.id_fournisseur)
+ON CONFLICT DO NOTHING;
+
+-- 9.2 Suivi de la demande de cotation : envoyée, consultée par le fournisseur, refusée
+ALTER TABLE demande_cotation ADD COLUMN IF NOT EXISTS statut VARCHAR(10) NOT NULL DEFAULT 'ENVOYEE';
+ALTER TABLE demande_cotation DROP CONSTRAINT IF EXISTS demande_cotation_statut_check;
+ALTER TABLE demande_cotation ADD CONSTRAINT demande_cotation_statut_check CHECK (statut IN ('ENVOYEE', 'REFUSEE'));
+ALTER TABLE demande_cotation ADD COLUMN IF NOT EXISTS motif_refus TEXT;
+ALTER TABLE demande_cotation ADD COLUMN IF NOT EXISTS date_consultation TIMESTAMP;
+ALTER TABLE demande_cotation ADD COLUMN IF NOT EXISTS date_reponse TIMESTAMP;
+
+-- 9.3 Offre déposée par le fournisseur : proforma PDF et quantité disponible par ligne
+ALTER TABLE offre_fournisseur ADD COLUMN IF NOT EXISTS proforma_nom VARCHAR(255);
+ALTER TABLE offre_fournisseur ADD COLUMN IF NOT EXISTS proforma_pdf BYTEA;
+ALTER TABLE offre_fournisseur_ligne ADD COLUMN IF NOT EXISTS quantite_disponible INT CHECK (quantite_disponible IS NULL OR quantite_disponible >= 0);
+
+-- 9.4 Notifications destinées aux fournisseurs
+ALTER TABLE notification ADD COLUMN IF NOT EXISTS id_fournisseur INT REFERENCES fournisseur (id_fournisseur);
+ALTER TABLE notification DROP CONSTRAINT IF EXISTS notification_check;
+ALTER TABLE notification DROP CONSTRAINT IF EXISTS notification_destinataire_check;
+ALTER TABLE notification ADD CONSTRAINT notification_destinataire_check
+    CHECK (id_compte IS NOT NULL OR id_employe IS NOT NULL OR id_fournisseur IS NOT NULL);

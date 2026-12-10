@@ -14,16 +14,18 @@
         </div>
 
         <div class="carte tableau-conteneur">
-            <h2>Demandes de cotation à traiter</h2>
+            <h2>Mes demandes de cotation</h2>
             <table>
-                <thead><tr><th>Demande</th><th>Objet</th><th>Reçue le</th><th></th></tr></thead>
+                <thead><tr><th>Demande</th><th>Objet</th><th>Reçue le</th><th>Livraison souhaitée</th><th>État</th><th></th></tr></thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(cotations)}"><td colspan="4" class="vide">Aucune demande de cotation en attente.</td></tr>
+                <tr th:if="${#lists.isEmpty(cotations)}"><td colspan="6" class="vide">Aucune demande de cotation.</td></tr>
                 <tr th:each="c : ${cotations}">
                     <td th:text="${c.demande.reference}"></td>
                     <td th:text="${c.demande.objet}"></td>
                     <td th:text="${#temporals.format(c.dateEnvoi, 'dd/MM/yyyy')}"></td>
-                    <td><a class="bouton petit" th:href="@{/fournisseur/cotations/{id}(id=${c.demande.id})}">Déposer ma proforma</a></td>
+                    <td th:text="${c.demande.dateSouhaitee != null ? #temporals.format(c.demande.dateSouhaitee, 'dd/MM/yyyy') : '—'}"></td>
+                    <td th:text="${c.estRefusee() ? 'Refusée' : (c.demande.statut.libelle != 'consultation fournisseurs' ? 'Clôturée' : 'À traiter ou déposée')}"></td>
+                    <td><a class="bouton petit" th:href="@{/fournisseur/cotations/{id}(id=${c.demande.id})}">Ouvrir</a></td>
                 </tr>
                 </tbody>
             </table>

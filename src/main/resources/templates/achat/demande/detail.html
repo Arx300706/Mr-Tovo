@@ -90,21 +90,29 @@
                     </div>
                 </div>
 
-                <!-- ===== Demande de cotation ===== -->
-                <div class="carte" th:if="${consultation or not #lists.isEmpty(cotations)}">
-                    <h2>Demande de cotation</h2>
+                <!-- ===== Demande de cotation et suivi des fournisseurs ===== -->
+                <div class="carte" th:if="${consultation or not #lists.isEmpty(suivi)}">
+                    <h2>Demande de cotation et suivi</h2>
                     <p class="doux" th:if="${peutSaisirOffre}"
-                       th:text="'Choisissez au moins ' + ${nbMin} + ' fournisseurs et envoyez-leur la demande de cotation (articles et quantités à acheter). Chacun répond avec sa proforma, par e-mail, sur papier ou autrement ; vous la saisissez ensuite ligne par ligne.'"></p>
+                       th:text="'Choisissez au moins ' + ${nbMin} + ' fournisseurs compatibles avec les articles à acheter. Ils reçoivent les articles, les quantités et la date souhaitée, puis déposent eux-mêmes leur offre (quantité disponible, prix, délais, proforma PDF) dans leur espace : vous ne saisissez aucun prix.'"></p>
+                    <p><strong th:text="${nbOffresValides} + ' offre(s) valide(s) reçue(s) sur ' + ${nbMin} + ' requise(s)'"
+                              th:classappend="${nbOffresValides >= nbMin} ? 'succes-texte' : 'hors-seuil'"></strong></p>
 
-                    <div class="tableau-conteneur" th:if="${not #lists.isEmpty(cotations)}">
+                    <div class="tableau-conteneur" th:if="${not #lists.isEmpty(suivi)}">
                         <table>
-                            <thead><tr><th>Fournisseur</th><th>Envoyée le</th><th>Envoi</th><th>Réponse</th></tr></thead>
+                            <thead><tr><th>Fournisseur</th><th>Envoyée le</th><th>Envoi</th><th>Suivi</th><th>Détail</th></tr></thead>
                             <tbody>
-                            <tr th:each="c : ${cotations}">
-                                <td th:text="${c.fournisseur.nom}"></td>
-                                <td th:text="${#temporals.format(c.dateEnvoi, 'dd/MM/yyyy HH:mm')}"></td>
-                                <td th:text="${c.libelleEmail}"></td>
-                                <td th:text="${idsAvecOffre.contains(c.fournisseur.id)} ? 'Proforma reçue et saisie' : 'En attente de la proforma'"></td>
+                            <tr th:each="x : ${suivi}">
+                                <td th:text="${x.cotation().fournisseur.nom}"></td>
+                                <td th:text="${#temporals.format(x.cotation().dateEnvoi, 'dd/MM/yyyy HH:mm')}"></td>
+                                <td th:text="${x.cotation().libelleEmail}"></td>
+                                <td><strong th:text="${x.libelle()}"></strong></td>
+                                <td>
+                                    <span th:if="${x.cotation().estRefusee()}" th:text="'Motif : ' + ${x.cotation().motifRefus}"></span>
+                                    <span th:if="${x.offre() != null and !x.offre().estValide()}" class="hors-seuil">Quantité disponible insuffisante : offre non comparée</span>
+                                    <a th:if="${x.offre() != null and x.offre().aProforma() and peutVoirCommande}"
+                                       th:href="@{/achats/offres/{id}/proforma(id=${x.offre().id})}" target="_blank">Proforma PDF</a>
+                                </td>
                             </tr>
                             </tbody>
                         </table>
@@ -114,7 +122,7 @@
                           th:action="@{/achat/demandes/{id}/cotations(id=${demande.id})}" method="post" style="margin-top:1rem">
                         <input th:replace="~{fragments/layout :: csrf}">
                         <div class="champ">
-                            <label>Fournisseurs à consulter</label>
+                            <label>Fournisseurs compatibles à consulter</label>
                             <div class="choix">
                                 <label th:each="f : ${fournisseursACoter}">
                                     <input type="checkbox" name="idFournisseurs" th:value="${f.id}">
@@ -124,12 +132,13 @@
                         </div>
                         <button type="submit" class="bouton">Envoyer la demande de cotation</button>
                     </form>
+                    <p class="doux" th:if="${peutSaisirOffre and #lists.isEmpty(fournisseursACoter)}">Aucun autre fournisseur compatible à consulter.</p>
                 </div>
 
                 <!-- ===== Consultation des fournisseurs ===== -->
-                <div class="carte" th:if="${consultation or not #lists.isEmpty(offres)}">
-                    <h2>Consultation des fournisseurs</h2>
-                    <p class="doux" th:text="${#lists.size(offres)} + ' offre(s) saisie(s) sur ' + ${nbMin} + ' minimum. Le montant total est comparé (jamais le prix unitaire).'"></p>
+                <div class="carte" th:if="${consultation or not #lists.isEmpty(offres) or not #lists.isEmpty(suivi)}">
+                    <h2>Comparaison des offres</h2>
+                    <p class="doux" th:text="${#lists.size(offres)} + ' offre(s) comparée(s) (offres valides). Le montant total est comparé (jamais le prix unitaire). Les offres reçues ne sont pas modifiables par le service achats.'"></p>
 
                     <form th:action="@{/achat/demandes/{id}/choisir(id=${demande.id})}" method="post">
                         <input th:replace="~{fragments/layout :: csrf}">
@@ -146,12 +155,13 @@
                                 </tr>
                                 </thead>
                                 <tbody>
-                                <tr th:if="${#lists.isEmpty(offres)}"><td colspan="10" class="vide">Aucune offre saisie.</td></tr>
+                                <tr th:if="${#lists.isEmpty(offres)}"><td colspan="10" class="vide">Aucune offre valide reçue.</td></tr>
                                 <tr th:each="o : ${offres}" th:classappend="${o.proposee()} ? 'mise-en-avant'">
                                     <td th:if="${peutSaisirOffre}"><input type="radio" name="idOffre" th:value="${o.offre().id}"></td>
                                     <td>
                                         <strong th:text="${o.offre().fournisseur.nom}"></strong>
-                                        <div class="doux" th:text="'Réponse par ' + ${o.offre().libelleCanal}"></div>
+                                        <div class="doux" th:text="'Réponse : ' + ${o.offre().libelleCanal}"></div>
+                                        <a th:if="${o.offre().aProforma() and peutVoirCommande}" th:href="@{/achats/offres/{id}/proforma(id=${o.offre().id})}" target="_blank">Proforma PDF</a>
                                         <div class="doux" th:if="${o.offre().referenceProforma}" th:text="'Proforma ' + ${o.offre().referenceProforma}"></div>
                                         <div class="doux" th:if="${o.offre().validiteJours != null}" th:text="'Valable ' + ${o.offre().validiteJours} + ' jours'"></div>
                                     </td>
@@ -172,7 +182,9 @@
                         </div>
                         <p class="doux" th:if="${not #lists.isEmpty(offres)}"
                            th:text="'Écarts calculés sur le montant total par rapport à la meilleure offre ; en rouge : au-delà des seuils (prix ' + ${regles.ecartPrixPct()} + ' %, livraison ' + ${regles.ecartLivraison()} + ' j, paiement ' + ${regles.ecartPaiement()} + ' j). Priorité : ' + ${#strings.listJoin(regles.ordre(), ' > ')} + '. Le score multicritère (0 à 100, pondérations paramétrées) est une aide à la décision, pas une décision. À égalité : livraison la plus rapide, puis paiement le plus long.'"></p>
-                        <div th:if="${peutSaisirOffre and not #lists.isEmpty(offres)}">
+                        <p class="doux hors-seuil" th:if="${peutSaisirOffre and nbOffresValides < nbMin}"
+                           th:text="'Le choix sera possible dès ' + ${nbMin} + ' offres valides reçues (' + ${nbOffresValides} + ' pour l’instant).'"></p>
+                        <div th:if="${peutSaisirOffre and nbOffresValides >= nbMin}">
                             <div class="champ">
                                 <label for="justification">Justification <span class="facultatif">(obligatoire si vous ne retenez pas l'offre proposée)</span></label>
                                 <textarea id="justification" name="justification" rows="2"></textarea>
@@ -181,77 +193,6 @@
                         </div>
                     </form>
 
-                    <div class="actions" th:if="${peutSaisirOffre and not #lists.isEmpty(offres)}" style="margin-top:.8rem">
-                        <form th:each="o : ${offres}" th:action="@{/achat/demandes/{id}/offres/{idOffre}/supprimer(id=${demande.id},idOffre=${o.offre().id})}"
-                              method="post" data-confirmer="Supprimer cette offre ?">
-                            <input th:replace="~{fragments/layout :: csrf}">
-                            <button type="submit" class="bouton danger petit" th:text="'Supprimer l’offre de ' + ${o.offre().fournisseur.nom}"></button>
-                        </form>
-                    </div>
-                </div>
-
-                <!-- ===== Saisie d'une offre ===== -->
-                <div class="carte" th:if="${peutSaisirOffre}">
-                    <h2>Saisir la proforma d'un fournisseur</h2>
-                    <p class="doux" th:if="${#lists.isEmpty(fournisseursReponse)}">
-                        Aucune proforma en attente : envoyez d'abord la demande de cotation à des fournisseurs, ou toutes les réponses sont déjà saisies.</p>
-                    <form th:unless="${#lists.isEmpty(fournisseursReponse)}" th:action="@{/achat/demandes/{id}/offres(id=${demande.id})}" method="post">
-                        <input th:replace="~{fragments/layout :: csrf}">
-                        <div class="ligne">
-                            <div class="champ">
-                                <label for="idFournisseur">Fournisseur</label>
-                                <select id="idFournisseur" name="idFournisseur" required>
-                                    <option value="">Choisir…</option>
-                                    <option th:each="f : ${fournisseursReponse}" th:value="${f.id}" th:text="${f.nom}"></option>
-                                </select>
-                            </div>
-                            <div class="champ">
-                                <label for="canalReponse">Réponse reçue par</label>
-                                <select id="canalReponse" name="canalReponse">
-                                    <option value="EMAIL">E-mail</option>
-                                    <option value="PAPIER">Papier</option>
-                                    <option value="AUTRE">Autre (téléphone, en main propre…)</option>
-                                </select>
-                            </div>
-                            <div class="champ">
-                                <label for="referenceProforma">N° de proforma <span class="facultatif">(facultatif)</span></label>
-                                <input type="text" id="referenceProforma" name="referenceProforma">
-                            </div>
-                        </div>
-                        <div class="ligne">
-                            <div class="champ">
-                                <label for="validiteJours">Validité de la proforma (jours) <span class="facultatif">(facultatif)</span></label>
-                                <input type="number" id="validiteJours" name="validiteJours" min="1">
-                            </div>
-                            <div class="champ">
-                                <label for="delaiLivraison">Délai de livraison (jours)</label>
-                                <input type="number" id="delaiLivraison" name="delaiLivraison" min="0" required>
-                            </div>
-                            <div class="champ">
-                                <label for="delaiPaiement">Délai de paiement (jours)</label>
-                                <input type="number" id="delaiPaiement" name="delaiPaiement" min="0" required>
-                            </div>
-                        </div>
-                        <div class="tableau-conteneur">
-                            <table>
-                                <thead><tr><th>Article</th><th class="nombre">Quantité à acheter</th><th class="nombre">Prix unitaire (Ar)</th></tr></thead>
-                                <tbody>
-                                <th:block th:each="l : ${demande.lignes}">
-                                    <tr th:if="${l.quantiteAAcheter > 0}">
-                                        <td th:text="${l.article.designation}"></td>
-                                        <td class="nombre" th:text="${l.quantiteAAcheter} + ' ' + ${l.article.unite}"></td>
-                                        <td class="nombre"><input type="number" min="0" step="any" th:name="'prix[' + ${l.id} + ']'" required></td>
-                                    </tr>
-                                </th:block>
-                                </tbody>
-                            </table>
-                        </div>
-                        <div class="champ">
-                            <label for="commentaire-offre">Commentaire <span class="facultatif">(facultatif)</span></label>
-                            <textarea id="commentaire-offre" name="commentaire" rows="2"></textarea>
-                        </div>
-                        <button type="submit" class="bouton">Enregistrer l'offre</button>
-                    </form>
                 </div>
 
                 <!-- ===== Fournisseur retenu et seuil ===== -->

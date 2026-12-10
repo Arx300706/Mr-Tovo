@@ -16,14 +16,15 @@
         <div class="carte tableau-conteneur">
             <table>
                 <thead>
-                <tr><th>Code</th><th>Article</th><th>Type</th><th class="nombre">Stock utilisable</th><th class="nombre">En quarantaine</th><th>Entrée en stock</th></tr>
+                <tr><th>Code</th><th>Article</th><th>Type</th><th>Catégorie</th><th class="nombre">Stock utilisable</th><th class="nombre">En quarantaine</th><th>Entrée en stock</th></tr>
                 </thead>
                 <tbody>
-                <tr th:if="${#lists.isEmpty(articles)}"><td colspan="6" class="vide">Aucun article.</td></tr>
+                <tr th:if="${#lists.isEmpty(articles)}"><td colspan="7" class="vide">Aucun article.</td></tr>
                 <tr th:each="a : ${articles}">
                     <td th:text="${a.code}"></td>
                     <td th:text="${a.libelle}"></td>
                     <td th:text="${a.estMatierePremiere ? 'Matière première' : 'Autre'}"></td>
+                    <td th:text="${a.categorie != null ? a.categorie.libelle : '—'}"></td>
                     <td class="nombre" th:text="${a.quantiteUtilisable} + ' ' + ${a.unite}"></td>
                     <td class="nombre" th:text="${a.quantiteQuarantaine}"></td>
                     <td>
@@ -41,6 +42,13 @@
 
         <form class="carte" th:action="@{/achat/articles}" th:object="${form}" method="post" novalidate>
             <h2>Nouvel article</h2>
+            <div class="champ">
+                <label for="idCategorie">Catégorie <span class="facultatif">(détermine les fournisseurs compatibles)</span></label>
+                <select id="idCategorie" name="idCategorie">
+                    <option value="">Aucune</option>
+                    <option th:each="c : ${categories}" th:value="${c.id}" th:text="${c.libelle}" th:selected="${form.idCategorie == c.id}"></option>
+                </select>
+            </div>
             <input th:replace="~{fragments/layout :: csrf}">
             <div class="ligne">
                 <div class="champ">

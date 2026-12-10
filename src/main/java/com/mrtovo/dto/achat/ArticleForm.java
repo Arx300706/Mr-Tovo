@@ -22,6 +22,9 @@ public class ArticleForm {
 
     private boolean estMatierePremiere;
 
+    /** Catégorie de l'article : détermine les fournisseurs compatibles. */
+    private Integer idCategorie;
+
     @PositiveOrZero(message = "Le stock initial doit être positif")
     private Integer stockInitial;
 }

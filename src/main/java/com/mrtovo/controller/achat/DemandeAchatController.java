@@ -5,6 +5,7 @@ import com.mrtovo.dto.achat.OffreForm;
 import com.mrtovo.entity.Besoin;
 import com.mrtovo.entity.HistoriqueStatut;
 import com.mrtovo.entity.achat.DemandeAchat;
+import com.mrtovo.entity.achat.OffreFournisseur;
 import com.mrtovo.entity.reference.StatutBesoin;
 import com.mrtovo.entity.reference.StatutDemandeAchat;
 import com.mrtovo.exception.RegleMetierException;
@@ -20,6 +21,10 @@ import com.mrtovo.service.achat.*;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -47,6 +52,7 @@ public class DemandeAchatController {
     private final BesoinRepository besoinRepository;
     private final EmployeRepository employeRepository;
     private final FournisseurRepository fournisseurRepository;
+    private final com.mrtovo.service.achat.FournisseurService fournisseurService;
 
     // ---------------------------------------------------------------- Expression du besoin
 
@@ -154,16 +160,16 @@ public class DemandeAchatController {
         model.addAttribute("consultation", consultation);
         model.addAttribute("offres", consultationService.comparer(id));
         model.addAttribute("peutSaisirOffre", consultation && u.aRole(Roles.ACHAT));
-        var cotations = consultationService.cotations(id);
-        var idsConsultes = cotations.stream().map(c -> c.getFournisseur().getId()).collect(java.util.stream.Collectors.toSet());
-        var idsAvecOffre = consultationService.offres(id).stream().map(o -> o.getFournisseur().getId()).collect(java.util.stream.Collectors.toSet());
-        model.addAttribute("cotations", cotations);
-        model.addAttribute("idsAvecOffre", idsAvecOffre);
+        var suivi = consultationService.suivi(id);
+        var idsConsultes = suivi.stream().map(x -> x.cotation().getFournisseur().getId()).collect(java.util.stream.Collectors.toSet());
+        var offresValides = consultationService.offresValides(id);
+        model.addAttribute("suivi", suivi);
+        model.addAttribute("nbOffresValides", offresValides.size());
+        model.addAttribute("offresInvalides", consultationService.offres(id).stream().filter(o -> !o.estValide()).toList());
+        model.addAttribute("categoriesRequises", fournisseurService.categoriesRequises(d));
         if (consultation && u.aRole(Roles.ACHAT)) {
-            var actifs = fournisseurRepository.findByEstActifTrueOrderByNomAsc();
-            model.addAttribute("fournisseursACoter", actifs.stream().filter(f -> !idsConsultes.contains(f.getId())).toList());
-            model.addAttribute("fournisseursReponse", actifs.stream()
-                    .filter(f -> idsConsultes.contains(f.getId()) && !idsAvecOffre.contains(f.getId())).toList());
+            model.addAttribute("fournisseursACoter", fournisseurService.compatibles(d).stream()
+                    .filter(f -> !idsConsultes.contains(f.getId())).toList());
         }
         model.addAttribute("seuil", parametres.seuilValidation());
         model.addAttribute("nbMin", parametres.nbMinFournisseurs());
@@ -228,20 +234,23 @@ public class DemandeAchatController {
         return "redirect:/achats/demandes/" + id;
     }
 
-    @PostMapping("/achat/demandes/{id}/offres")
-    public String saisirOffre(@PathVariable Integer id, @ModelAttribute OffreForm form,
-                              @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
-        consultationService.saisir(id, form, u);
-        redirect.addFlashAttribute("succes", "Offre enregistrée.");
-        return "redirect:/achats/demandes/" + id;
+    /** Proforma PDF jointe par un fournisseur : consultation seule, réservée au service achats, à la finance et à la direction. */
+    @GetMapping("/achats/offres/{idOffre}/proforma")
+    public ResponseEntity<byte[]> proforma(@PathVariable Integer idOffre, @AuthenticationPrincipal UtilisateurConnecte u) {
+        if (!commandeService.peutVoir(u)) {
+            throw new RessourceIntrouvableException("Proforma introuvable");
+        }
+        return pdf(consultationService.offre(idOffre));
     }
 
-    @PostMapping("/achat/demandes/{id}/offres/{idOffre}/supprimer")
-    public String supprimerOffre(@PathVariable Integer id, @PathVariable Integer idOffre,
-                                 @AuthenticationPrincipal UtilisateurConnecte u, RedirectAttributes redirect) {
-        consultationService.supprimer(id, idOffre, u);
-        redirect.addFlashAttribute("succes", "Offre supprimée.");
-        return "redirect:/achats/demandes/" + id;
+    static ResponseEntity<byte[]> pdf(OffreFournisseur o) {
+        if (!o.aProforma()) {
+            throw new RessourceIntrouvableException("Proforma introuvable");
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(o.getProformaNom()).build().toString())
+                .body(o.getProformaPdf());
     }
 
     @PostMapping("/achat/demandes/{id}/choisir")

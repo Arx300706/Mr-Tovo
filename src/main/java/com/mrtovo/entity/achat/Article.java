@@ -28,6 +28,10 @@ public class Article {
 
     private boolean estMatierePremiere;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_categorie_article")
+    private CategorieArticle categorie;
+
     private int quantiteUtilisable;
 
     private int quantiteQuarantaine;

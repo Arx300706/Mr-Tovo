@@ -27,6 +27,10 @@ public class Notification {
     @JoinColumn(name = "id_employe")
     private Employe employe;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "id_fournisseur")
+    private com.mrtovo.entity.achat.Fournisseur fournisseur;
+
     private String message;
 
     private String lien;

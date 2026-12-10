@@ -26,5 +26,11 @@ public class OffreForm {
     /** Durée de validité de la proforma en jours (facultatif). */
     private Integer validiteJours;
 
+    /** Quantité disponible par id de ligne de demande. */
+    private Map<Integer, Integer> disponible = new HashMap<>();
+
+    /** Proforma PDF jointe (espace fournisseur). */
+    private org.springframework.web.multipart.MultipartFile proforma;
+
     private Map<Integer, BigDecimal> prix = new HashMap<>();
 }

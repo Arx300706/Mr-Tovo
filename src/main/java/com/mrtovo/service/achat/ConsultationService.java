@@ -32,6 +32,10 @@ public class ConsultationService {
                                 BigDecimal ecartPrixMontant, BigDecimal score, boolean meilleurScore) {
     }
 
+    /** Suivi d'un fournisseur consulté : état de sa réponse et offre éventuelle. */
+    public record Suivi(DemandeCotation cotation, OffreFournisseur offre, String libelle) {
+    }
+
     private final DemandeAchatService demandeService;
     private final OffreFournisseurRepository offreRepository;
     private final FournisseurRepository fournisseurRepository;
@@ -41,10 +45,17 @@ public class ConsultationService {
     private final ParametreAchatService parametres;
     private final TraceService traceService;
     private final AchatNotifier notifier;
+    private final FournisseurService fournisseurService;
+    private final com.mrtovo.service.NotificationService notificationService;
 
     @Transactional(readOnly = true)
     public List<OffreFournisseur> offres(Integer idDemande) {
         return offreRepository.findByDemandeIdOrderByDateSaisieAscIdAsc(idDemande);
+    }
+
+    @Transactional(readOnly = true)
+    public OffreFournisseur offre(Integer idOffre) {
+        return offreRepository.findById(idOffre).orElseThrow(() -> new RessourceIntrouvableException("Offre introuvable"));
     }
 
     @Transactional(readOnly = true)
@@ -70,9 +81,19 @@ public class ConsultationService {
             throw new RegleMetierException("Il faut consulter au moins " + minimum + " fournisseurs : "
                     + dejaConsultes + " déjà consulté(s), " + ids.size() + " sélectionné(s)");
         }
+        List<Fournisseur> compatibles = fournisseurService.compatibles(d);
+        if (compatibles.size() < minimum) {
+            throw new RegleMetierException("Seulement " + compatibles.size() + " fournisseur(s) compatible(s) avec les articles à acheter "
+                    + "pour un minimum de " + minimum + " : ajoutez des fournisseurs ou leurs catégories dans le menu Fournisseurs");
+        }
         List<Fournisseur> fournisseurs = ids.stream().map(id -> fournisseurRepository.findById(id)
                 .filter(Fournisseur::isEstActif)
                 .orElseThrow(() -> new RegleMetierException("Fournisseur introuvable ou inactif"))).toList();
+        for (Fournisseur f : fournisseurs) {
+            if (compatibles.stream().noneMatch(c -> c.getId().equals(f.getId()))) {
+                throw new RegleMetierException("« " + f.getNom() + " » ne commercialise pas les articles à acheter");
+            }
+        }
         var expediteur = employeRepository.findById(u.getId()).orElse(null);
         List<DemandeCotation> envoyees = new java.util.ArrayList<>();
         for (Fournisseur f : fournisseurs) {
@@ -83,6 +104,10 @@ public class ConsultationService {
             c.setEmailStatut(emailService.envoyer(f.getEmail(),
                     "Demande de cotation " + d.getReference(), corpsCotation(d, f, u)));
             cotationRepository.save(c);
+            notificationService.notifierFournisseur(f, "Nouvelle demande de cotation " + d.getReference() + " : " + d.getObjet()
+                    + (d.getDateSouhaitee() != null ? " (livraison souhaitée le "
+                    + d.getDateSouhaitee().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy")) + ")" : ""),
+                    "/fournisseur/cotations/" + d.getId());
             envoyees.add(c);
         }
         traceService.tracer(HistoriqueStatut.DEMANDE_ACHAT, d.getId(), d.getStatut().getLibelle(), d.getStatut().getLibelle(), u,
@@ -99,26 +124,14 @@ public class ConsultationService {
                         .append(' ').append(l.getArticle().getUnite()).append('\n');
             }
         }
-        sb.append("\nMerci d'indiquer, pour chaque ligne, le prix unitaire, ainsi que votre délai de livraison et votre délai de paiement.\n")
+        if (d.getDateSouhaitee() != null) {
+            sb.append("\nDate de livraison souhaitée : ")
+                    .append(d.getDateSouhaitee().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))).append('\n');
+        }
+        sb.append("\nMerci de déposer votre offre dans votre espace fournisseur : quantité disponible, prix unitaire, délai de livraison, ")
+                .append("délai de paiement, numéro et PDF de votre proforma.\n")
                 .append("\nCordialement,\n").append(u.getNomComplet()).append(" — Service achats, Mr Tovo\n");
         return sb.toString();
-    }
-
-    /** Saisie par le service achats d'une proforma reçue du fournisseur (e-mail, papier ou autre). */
-    public OffreFournisseur saisir(Integer idDemande, OffreForm f, UtilisateurConnecte u) {
-        DemandeAchat d = demandeService.trouver(idDemande);
-        verifierConsultation(d);
-        if (f.getIdFournisseur() == null) {
-            throw new RegleMetierException("Choisissez le fournisseur");
-        }
-        Fournisseur fournisseur = fournisseurRepository.findById(f.getIdFournisseur())
-                .filter(Fournisseur::isEstActif)
-                .orElseThrow(() -> new RegleMetierException("Fournisseur introuvable ou inactif"));
-        String canal = f.getCanalReponse() == null || f.getCanalReponse().isBlank() ? "AUTRE" : f.getCanalReponse();
-        if (!List.of("EMAIL", "PAPIER", "AUTRE").contains(canal)) {
-            throw new RegleMetierException("Canal de réponse invalide");
-        }
-        return enregistrerOffre(d, fournisseur, f, canal, u);
     }
 
     /**
@@ -129,14 +142,89 @@ public class ConsultationService {
         DemandeAchat d = demandeService.trouver(idDemande);
         Fournisseur fournisseur = fournisseurRepository.findById(idFournisseur)
                 .orElseThrow(() -> new RessourceIntrouvableException("Fournisseur introuvable"));
-        if (!cotationRepository.existsByDemandeIdAndFournisseurId(idDemande, idFournisseur)) {
-            throw new RessourceIntrouvableException("Consultation introuvable");
-        }
+        DemandeCotation cotation = cotationRepository.findByDemandeIdOrderByDateEnvoiAscIdAsc(idDemande).stream()
+                .filter(c -> c.getFournisseur().getId().equals(idFournisseur)).findFirst()
+                .orElseThrow(() -> new RessourceIntrouvableException("Consultation introuvable"));
         verifierConsultation(d);
+        if (cotation.estRefusee()) {
+            throw new RegleMetierException("Vous avez refusé cette demande de cotation");
+        }
+        if (f.getReferenceProforma() == null || f.getReferenceProforma().isBlank()) {
+            throw new RegleMetierException("Indiquez le numéro de votre proforma");
+        }
+        var pdf = f.getProforma();
+        if (pdf == null || pdf.isEmpty()) {
+            throw new RegleMetierException("Joignez votre facture proforma en PDF");
+        }
+        if (pdf.getSize() > 5L * 1024 * 1024) {
+            throw new RegleMetierException("La proforma ne doit pas dépasser 5 Mo");
+        }
+        String nom = pdf.getOriginalFilename() == null ? "proforma.pdf" : pdf.getOriginalFilename();
+        byte[] contenu;
+        try {
+            contenu = pdf.getBytes();
+        } catch (java.io.IOException e) {
+            throw new RegleMetierException("Le fichier n'a pas pu être lu : réessayez");
+        }
+        boolean entetePdf = contenu.length > 4 && contenu[0] == '%' && contenu[1] == 'P' && contenu[2] == 'D' && contenu[3] == 'F';
+        if (!nom.toLowerCase().endsWith(".pdf") || !entetePdf) {
+            throw new RegleMetierException("La proforma doit être un fichier PDF");
+        }
         OffreFournisseur offre = enregistrerOffre(d, fournisseur, f, "PORTAIL", null);
-        notifier.serviceAchats(null, fournisseur.getNom() + " a déposé sa proforma pour la demande " + d.getReference() + ".",
+        offre.setProformaNom(nom.length() > 200 ? nom.substring(nom.length() - 200) : nom);
+        offre.setProformaPdf(contenu);
+        cotation.setDateReponse(java.time.LocalDateTime.now());
+        notifier.serviceAchats(null, fournisseur.getNom() + " a déposé son offre pour la demande " + d.getReference() + ".",
                 DemandeAchatService.lien(d));
         return offre;
+    }
+
+    /** Le fournisseur décline la demande de cotation (motif obligatoire). */
+    public void refuserCotation(Integer idDemande, Integer idFournisseur, String motif) {
+        DemandeAchat d = demandeService.trouver(idDemande);
+        DemandeCotation c = cotationRepository.findByDemandeIdOrderByDateEnvoiAscIdAsc(idDemande).stream()
+                .filter(x -> x.getFournisseur().getId().equals(idFournisseur)).findFirst()
+                .orElseThrow(() -> new RessourceIntrouvableException("Consultation introuvable"));
+        verifierConsultation(d);
+        if (offreRepository.existsByDemandeIdAndFournisseurId(idDemande, idFournisseur)) {
+            throw new RegleMetierException("Vous avez déjà envoyé une offre : elle ne peut plus être refusée");
+        }
+        if (c.estRefusee()) {
+            throw new RegleMetierException("Vous avez déjà refusé cette demande");
+        }
+        if (motif == null || motif.isBlank()) {
+            throw new RegleMetierException("Indiquez le motif du refus");
+        }
+        c.setStatut(DemandeCotation.REFUSEE);
+        c.setMotifRefus(motif.trim());
+        c.setDateReponse(java.time.LocalDateTime.now());
+        traceService.tracer(HistoriqueStatut.DEMANDE_ACHAT, d.getId(), d.getStatut().getLibelle(), d.getStatut().getLibelle(), null,
+                c.getFournisseur().getNom() + " a refusé la demande de cotation : " + motif.trim());
+        notifier.serviceAchats(null, c.getFournisseur().getNom() + " a refusé la demande de cotation " + d.getReference() + " : " + motif.trim(),
+                DemandeAchatService.lien(d));
+    }
+
+    /** Première ouverture de la demande par le fournisseur : le suivi passe à « en attente de réponse ». */
+    public void marquerConsultee(Integer idDemande, Integer idFournisseur) {
+        cotationRepository.findByDemandeIdOrderByDateEnvoiAscIdAsc(idDemande).stream()
+                .filter(c -> c.getFournisseur().getId().equals(idFournisseur) && c.getDateConsultation() == null)
+                .forEach(c -> c.setDateConsultation(java.time.LocalDateTime.now()));
+    }
+
+    /** Suivi de chaque fournisseur consulté (envoyée, en attente, offre reçue, refusée). */
+    @Transactional(readOnly = true)
+    public List<Suivi> suivi(Integer idDemande) {
+        List<OffreFournisseur> offres = offres(idDemande);
+        return cotations(idDemande).stream().map(c -> {
+            OffreFournisseur o = offres.stream().filter(x -> x.getFournisseur().getId().equals(c.getFournisseur().getId()))
+                    .findFirst().orElse(null);
+            return new Suivi(c, o, c.libelleSuivi(o != null));
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<OffreFournisseur> offresValides(Integer idDemande) {
+        return offres(idDemande).stream().filter(OffreFournisseur::estValide).toList();
     }
 
     private OffreFournisseur enregistrerOffre(DemandeAchat d, Fournisseur fournisseur, OffreForm f, String canal, UtilisateurConnecte u) {
@@ -177,10 +265,15 @@ public class ConsultationService {
             if (prix == null || prix.signum() < 0) {
                 throw new RegleMetierException("Indiquez le prix unitaire de « " + l.getArticle().getLibelle() + " »");
             }
+            Integer dispo = f.getDisponible().get(l.getId());
+            if (dispo == null || dispo < 0) {
+                throw new RegleMetierException("Indiquez la quantité disponible de « " + l.getArticle().getLibelle() + " »");
+            }
             OffreFournisseurLigne ol = new OffreFournisseurLigne();
             ol.setOffre(offre);
             ol.setLigne(l);
             ol.setPrixUnitaire(prix);
+            ol.setQuantiteDisponible(dispo);
             offre.getLignes().add(ol);
             total = total.add(prix.multiply(BigDecimal.valueOf(l.getQuantiteAAcheter())));
         }
@@ -193,21 +286,10 @@ public class ConsultationService {
         return offre;
     }
 
-    public void supprimer(Integer idDemande, Integer idOffre, UtilisateurConnecte u) {
-        DemandeAchat d = demandeService.trouver(idDemande);
-        verifierConsultation(d);
-        OffreFournisseur offre = offreRepository.findById(idOffre)
-                .filter(o -> o.getDemande().getId().equals(idDemande))
-                .orElseThrow(() -> new RessourceIntrouvableException("Offre introuvable"));
-        offreRepository.delete(offre);
-        traceService.tracer(HistoriqueStatut.DEMANDE_ACHAT, d.getId(), d.getStatut().getLibelle(), d.getStatut().getLibelle(), u,
-                "Offre de " + offre.getFournisseur().getNom() + " supprimée");
-    }
-
     /** Offres avec leurs écarts, leur score multicritère ; l'offre « proposée » est la plus avantageuse selon les règles. */
     @Transactional(readOnly = true)
     public List<OffreComparee> comparer(Integer idDemande) {
-        List<OffreFournisseur> offres = offres(idDemande);
+        List<OffreFournisseur> offres = offresValides(idDemande);
         List<SelectionFournisseur.Critere> criteres = criteres(offres);
         SelectionFournisseur.Regles regles = parametres.regles();
         SelectionFournisseur.Poids poids = parametres.poids();
@@ -254,11 +336,11 @@ public class ConsultationService {
     public void choisir(Integer idDemande, Integer idOffre, String justification, UtilisateurConnecte u) {
         DemandeAchat d = demandeService.trouver(idDemande);
         verifierConsultation(d);
-        List<OffreFournisseur> offres = offres(idDemande);
+        List<OffreFournisseur> offres = offresValides(idDemande);
         int minimum = parametres.nbMinFournisseurs();
         if (offres.size() < minimum) {
-            throw new RegleMetierException("Il faut consulter au moins " + minimum + " fournisseurs ("
-                    + offres.size() + " offre(s) saisie(s))");
+            throw new RegleMetierException("Il faut au moins " + minimum + " offres valides pour comparer et choisir ("
+                    + offres.size() + " reçue(s) : une offre est valide si le fournisseur peut livrer toute la quantité)");
         }
         OffreFournisseur retenue = offres.stream().filter(o -> o.getId().equals(idOffre)).findFirst()
                 .orElseThrow(() -> new RegleMetierException("Offre introuvable pour cette demande"));
